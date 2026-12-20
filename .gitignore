@@ -158,3 +158,6 @@ vite.config.ts.timestamp-*
 
 # Local PDF exports other than the published one
 /screenshots/
+
+# Per-machine agent settings (Impeccable design hook lives here)
+.claude/settings.local.json
