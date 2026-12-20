@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>C# Beneath the Surface: Pushing Performance Beyond the Usual Limits</title>
+    <meta name="author" content="Daniel Marbach" />
+    <link rel="icon" href="data:," />
+    <meta name="description" content="C# is commonly seen as a high-level language with hard performance ceilings. How far can you actually push it?" />
+  </head>
+  <body>
+    <div class="reveal">
+      <div class="slides">
+        <section class="title-slide">
+          <h1>C# Beneath the Surface</h1>
+          <p class="subtitle">Pushing Performance Beyond the Usual Limits</p>
+          <p class="speaker">Daniel Marbach</p>
+        </section>
+
+        <section>
+          <h2>How deep does the rabbit hole go?</h2>
+          <ul>
+            <li>Allocation reduction: pooling and reuse</li>
+            <li>Direct memory access with <code>Span&lt;T&gt;</code> and friends</li>
+            <li>Removing abstraction overhead</li>
+            <li>Shifting work from runtime to compile time</li>
+            <li>Runtime and language features that don't get much attention</li>
+            <li>When redesign beats micro-optimization</li>
+          </ul>
+        </section>
+
+        <section>
+          <section>
+            <h2>Pooling and reuse</h2>
+          </section>
+          <section>
+            <h2>Span&lt;T&gt; recap</h2>
+            <pre><code class="language-csharp" data-trim data-line-numbers>
+static int CountSpaces(ReadOnlySpan&lt;char&gt; text)
+{
+    int count = 0;
+    foreach (var c in text)
+    {
+        if (c == ' ') count++;
+    }
+    return count;
+}
+            </code></pre>
+          </section>
+        </section>
+
+        <section>
+          <h2>Thank you</h2>
+        </section>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

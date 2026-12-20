@@ -1,2 +1,34 @@
-# csharp-beneath-the-surface
-C# Beneath the Surface: Pushing Performance Beyond the Usual Limits
+# C# Beneath the Surface: Pushing Performance Beyond the Usual Limits
+
+- **Slides:** https://danielmarbach.github.io/csharp-beneath-the-surface/
+- **PDF:** [slides.pdf](slides.pdf)
+
+## Abstract
+
+C# is commonly seen as a high-level language with hard performance ceilings. When systems start slowing down, the reflex is often to blame the runtime and suggest rewriting critical parts in C, C++, or Rust.
+
+But how far can you actually push C# before you need to consider a more fundamental redesign or re-platforming?
+
+This session is for experienced C# developers who have tried the standard performance advice and need to go further. We'll briefly revisit allocation reduction through pooling and reuse, along with direct memory access using Span and related low-level primitives. Then we'll dig into more advanced techniques used in libraries such as the Azure SDK, RabbitMQ, and NServiceBus.
+
+We'll look at removing abstraction overhead, shifting work from runtime to compile time, and using runtime and language features that don't get much attention. Just as importantly, we'll ask when redesign delivers more than another round of micro-optimization.
+
+The goal is simple: understand how deep the rabbit hole goes, so you can push C# far beyond its perceived performance limits.
+
+## Running the slides locally
+
+Requires Node.js (see [`.node-version`](.node-version)). Fonts are bundled from npm, so the slides render the same offline.
+
+```bash
+npm install
+npm run dev        # live-reloading dev server
+npm run build      # static build into dist/
+npm run preview    # serve dist/
+npm run pdf        # export dist/ to slides.pdf with decktape (run build first)
+```
+
+Navigation is linear: left/right (or a presenter clicker) walks through every slide, including vertical stacks. Press `S` for speaker notes, `Esc` for the overview.
+
+## Publishing
+
+Every push to `main` runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which builds the deck, exports the PDF with decktape, deploys to GitHub Pages and commits the refreshed `slides.pdf` back to `main`.

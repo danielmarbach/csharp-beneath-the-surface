@@ -1,0 +1,38 @@
+:root {
+  --r-main-font: 'Inter Variable', system-ui, sans-serif;
+  --r-heading-font: 'Inter Variable', system-ui, sans-serif;
+  --r-code-font: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --r-main-font-size: 42px;
+  --r-heading-font-weight: 700;
+  --r-heading-text-transform: none;
+  --r-heading-letter-spacing: -0.02em;
+  --r-link-color: #6a3fc1;
+  --r-link-color-hover: #8a5fe1;
+}
+
+.reveal pre {
+  width: 100%;
+  font-size: 0.6em;
+  box-shadow: none;
+}
+
+.reveal pre code {
+  max-height: 800px;
+  padding: 1em;
+  border-radius: 8px;
+}
+
+.reveal .title-slide h1 {
+  font-size: 2.6em;
+  margin-top: 2em;
+}
+
+.reveal .title-slide .subtitle {
+  font-size: 1.3em;
+  color: #555;
+}
+
+.reveal .title-slide .speaker {
+  margin-top: 2em;
+  font-size: 0.8em;
+}
