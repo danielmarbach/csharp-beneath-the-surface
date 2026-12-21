@@ -35,8 +35,11 @@ Reveal.initialize({
   // Left/right (and clicker) walk through every slide, including vertical stacks.
   navigationMode: 'linear',
 
-  transition: 'slide',
+  // Chapter slides switch to 'slide' (see decorate.js); code steps use data-transition="none".
+  transition: 'fade',
+  transitionSpeed: 'fast',
   backgroundTransition: 'fade',
+  autoAnimateDuration: 0.35,
 
   highlight: { escapeHTML: false },
 

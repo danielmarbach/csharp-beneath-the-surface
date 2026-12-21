@@ -17,6 +17,7 @@ export function decorateSlides(root) {
   );
   const chapters = slides.filter((s) => s.classList.contains('chapter-slide'));
   const total = slides.length;
+  const showCounter = root.dataset.slideCounter !== 'off';
 
   let chapterIndex = -1;
   slides.forEach((slide, i) => {
@@ -27,17 +28,17 @@ export function decorateSlides(root) {
 
     slide.querySelectorAll('.route').forEach((route) => fillRoute(route, chapters, chapterIndex));
 
-    if (slide.classList.contains('no-head')) return;
+    if (slide.classList.contains('no-head') || slide.classList.contains('chapter-slide')) return;
 
     const head = el('div', 'running-head');
     head.setAttribute('aria-hidden', 'true');
-    head.append(el('span', 'count', `${pad(i + 1)}/${pad(total)}`));
-    const crumbs = [];
-    if (chapterIndex >= 0) crumbs.push(chapterTitle(chapters[chapterIndex]));
-    if (slide.dataset.crumb) crumbs.push(slide.dataset.crumb);
-    crumbs.forEach((crumb, j) => {
-      head.append(el('span', 'sep', j === 0 ? '·' : '›'));
-      head.append(el('span', 'crumb', crumb));
+    const parts = [];
+    if (showCounter) parts.push(el('span', 'count', `${pad(i + 1)}/${pad(total)}`));
+    if (chapterIndex >= 0) parts.push(el('span', 'crumb', chapterTitle(chapters[chapterIndex])));
+    if (slide.dataset.crumb) parts.push(el('span', 'crumb', slide.dataset.crumb));
+    parts.forEach((part, j) => {
+      if (j > 0) head.append(el('span', 'sep', parts[j - 1].className === 'count' ? '·' : '›'));
+      head.append(part);
     });
     slide.prepend(head);
   });
@@ -46,16 +47,16 @@ export function decorateSlides(root) {
 function decorateChapter(slide, index, count) {
   slide.classList.add('brand');
   slide.dataset.backgroundColor ??= '#3c6d9d';
+  slide.dataset.transition ??= 'slide';
   slide.append(el('div', 'numeral', pad(index + 1)));
 
   const progress = el('div', 'progress-steps');
-  const label = el('div', 'label');
-  label.append(el('span', '', `Chapter ${pad(index + 1)}`), el('span', '', `${index + 1} / ${count}`));
+  progress.setAttribute('aria-label', `Chapter ${index + 1} of ${count}`);
   const track = el('div', 'track');
   for (let i = 0; i < count; i++) {
     track.append(el('span', i < index ? 'done' : i === index ? 'current' : ''));
   }
-  progress.append(label, track);
+  progress.append(track);
   slide.append(progress);
 }
 

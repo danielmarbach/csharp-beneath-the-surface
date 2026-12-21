@@ -79,13 +79,13 @@ static int ParsePort(ReadOnlySpan&lt;byte&gt; header)
               <figcaption>before</figcaption>
               <div class="code-card" data-file="HeaderParser.cs">
                 <pre><code class="language-csharp" data-trim data-noescape>
-static int ParsePort(string header)
+static int ParsePort(string h)
 {
-    var parts = header.Split(':');
+    var parts = h.Split(':');
     if (parts.Length &lt; 2) return -1;
     return int.TryParse(
-        parts[1].Trim(), out var port)
-        ? port : -1;
+        parts[1].Trim(), out var p)
+        ? p : -1;
 }
                 </code></pre>
               </div>
@@ -94,13 +94,15 @@ static int ParsePort(string header)
               <figcaption>after</figcaption>
               <div class="code-card" data-file="HeaderParser.cs">
                 <pre><code class="language-csharp" data-trim data-noescape>
-static int ParsePort(ReadOnlySpan&lt;byte&gt; h)
+static int ParsePort(
+    ReadOnlySpan&lt;byte&gt; h)
 {
-    int colon = h.IndexOf((byte)':');
-    if (colon &lt; 0) return -1;
-    var value = h[(colon + 1)..].Trim((byte)' ');
+    int i = h.IndexOf((byte)':');
+    if (i &lt; 0) return -1;
+    var v = h[(i + 1)..]
+        .Trim((byte)' ');
     return Utf8Parser.TryParse(
-        value, out int port, out _) ? port : -1;
+        v, out int p, out _) ? p : -1;
 }
                 </code></pre>
               </div>
@@ -108,9 +110,49 @@ static int ParsePort(ReadOnlySpan&lt;byte&gt; h)
           </div>
         </section>
 
+        <!-- Auto-animate: the same card morphs from idiomatic to optimized code -->
+        <section data-crumb="Parsing without strings" data-auto-animate>
+          <h2>Start with the <u>obvious</u> version</h2>
+          <div class="code-card" data-file="HeaderParser.cs" data-id="parse-card">
+            <pre data-id="parse-code"><code class="language-csharp" data-trim data-noescape data-line-numbers="3">
+static int ParsePort(string header)
+{
+    var parts = header.Split(':');
+    if (parts.Length &lt; 2) return -1;
+    return int.TryParse(parts[1].Trim(), out var port)
+        ? port
+        : -1;
+}
+            </code></pre>
+          </div>
+        </section>
+
+        <section data-crumb="Parsing without strings" data-auto-animate>
+          <h2>Then work on the <u>bytes</u></h2>
+          <div class="code-card" data-file="HeaderParser.cs" data-id="parse-card">
+            <pre data-id="parse-code"><code class="language-csharp" data-trim data-noescape data-line-numbers="3-5">
+static int ParsePort(ReadOnlySpan&lt;byte&gt; header)
+{
+    int colon = header.IndexOf((byte)':');
+    if (colon &lt; 0) return -1;
+    var value = header[(colon + 1)..].Trim((byte)' ');
+    return Utf8Parser.TryParse(value, out int port, out _)
+        ? port
+        : -1;
+}
+            </code></pre>
+          </div>
+          <aside class="notes">data-auto-animate on both slides plus matching data-id on the card and pre morphs the code.</aside>
+        </section>
+
         <!-- Long code, stepped across slides -->
         <section class="chapter-slide" data-short="Abstraction overhead">
           <h2>Removing abstraction overhead</h2>
+        </section>
+
+        <!-- Audience question: let them look before the answer -->
+        <section class="statement-slide" data-crumb="Behavior pipeline">
+          <p>Where’s the <u>allocation</u>?</p>
         </section>
 
         <section data-crumb="Behavior pipeline">
@@ -181,6 +223,18 @@ return behaviors[index]
           </div>
         </section>
 
+        <!-- Punchline -->
+        <section class="statement-slide" data-crumb="Behavior pipeline">
+          <p>Abstractions aren’t <u>free</u>.</p>
+        </section>
+
+        <!-- Benchmark reveal: one dominant number, then the detail -->
+        <section class="result-slide" data-crumb="Benchmarks">
+          <div class="result">4.4<small>× faster</small></div>
+          <p class="what"><strong>Mean time at pipeline depth 40</strong>, after against before, with allocations down from 76.8 MB to 3 B.</p>
+          <p class="source">Sample data: pipeline benchmark from <em>Beyond Simple Benchmarks</em>. <span class="pill pending">replace with this talk’s results</span></p>
+        </section>
+
         <!-- Benchmark table -->
         <section data-crumb="Benchmarks">
           <h2>Before and after</h2>
@@ -201,11 +255,11 @@ return behaviors[index]
           <h2>Mean time by pipeline depth</h2>
           <div class="bars">
             <div class="label">Before · 10</div><div class="bar outline" style="--value: 24.6%"><span>7.083 ms</span></div>
-            <div class="label">After · 10</div><div class="bar" style="--value: 5.5%"><span>1.588 ms</span></div>
+            <div class="label">After · 10</div><div class="bar fragment" style="--value: 5.5%"><span>1.588 ms</span></div>
             <div class="label">Before · 20</div><div class="bar outline" style="--value: 38.1%"><span>10.989 ms</span></div>
-            <div class="label">After · 20</div><div class="bar" style="--value: 9.8%"><span>2.830 ms</span></div>
+            <div class="label">After · 20</div><div class="bar fragment" style="--value: 9.8%"><span>2.830 ms</span></div>
             <div class="label">Before · 40</div><div class="bar outline" style="--value: 80%"><span>23.054 ms</span></div>
-            <div class="label">After · 40</div><div class="bar key" style="--value: 18%"><span>5.192 ms</span></div>
+            <div class="label">After · 40</div><div class="bar key fragment" style="--value: 18%"><span>5.192 ms</span></div>
           </div>
           <div class="legend"><span class="outline">before</span><span>after</span></div>
           <p class="source">Sample data: pipeline benchmark from <em>Beyond Simple Benchmarks</em>.</p>
@@ -273,8 +327,9 @@ return behaviors[index]
         </section>
 
         <!-- Statement -->
-        <section class="brand statement-slide" data-background-color="#3c6d9d" data-crumb="The question">
-          <p>Measure first. Then decide how deep to go.</p>
+        <!-- Takeaway on the signature blue -->
+        <section class="brand statement-slide" data-background-color="#3c6d9d" data-crumb="Takeaway">
+          <p>The fastest allocation is the one you <u>never make</u>.</p>
         </section>
 
         <!-- Recap -->

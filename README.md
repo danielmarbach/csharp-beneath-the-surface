@@ -47,9 +47,12 @@ Navigation is linear: left/right (or a presenter clicker) walks through every sl
 | Cards | `<div class="cards" style="--cols: 4">`, one `.key` card |
 | Quote | `<figure class="quote">` with `<blockquote>` and a `<figcaption>` holding `.site` and the source link |
 | Reference / PR | `<div class="reference">` with `.repo`, `.title`, `.url` |
-| Statement | `<section class="brand statement-slide" data-background-color="#3c6d9d">` |
+| Punchline / question | `<section class="statement-slide"><p>Abstractions aren’t <u>free</u>.</p></section>` |
+| Takeaway | `<section class="brand statement-slide" data-background-color="#3c6d9d">` |
+| Benchmark reveal | `<section class="result-slide">` with `.result` (one big number) and `.what` |
+| Refactoring | two slides with `data-auto-animate` and matching `data-id` on the `.code-card` and `pre` |
 
-Every slide gets a running head with the slide counter and a breadcrumb: the current chapter plus the slide's `data-crumb`. Underline one heading phrase with `<u>` to mark the slide's focus. Mark missing evidence with `<span class="pill pending">`.
+Content slides get a running head with the slide counter and a breadcrumb: the current chapter plus the slide's `data-crumb`. Turn the counter off with `data-slide-counter="off"` on `.slides`. Underline one heading phrase with `<u>` to mark the slide's focus. Mark missing evidence with `<span class="pill pending">`.
 
 To step through code, duplicate the slide with a new `data-line-numbers` range and `data-transition="none"`, so the PDF keeps every step.
 

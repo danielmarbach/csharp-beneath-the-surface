@@ -1,25 +1,105 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-21T21:45:00+01:00",
+  "generatedAt": "2026-12-21T23:30:00+01:00",
   "title": "Design System: C# Beneath the Surface",
   "extensions": {
     "colorMeta": {
-      "signature-blue": { "role": "primary", "displayName": "Signature Blue", "canonical": "#3c6d9d", "tonalRamp": ["#0e1d2d", "#16283b", "#22405f", "#2f5680", "#3c6d9d", "#5d8ab6", "#8fb8e0", "#dce8f4"] },
-      "attention-orange": { "role": "tertiary", "displayName": "Attention Orange", "canonical": "#ffa94d", "tonalRamp": ["#3a2408", "#5e3a0e", "#8a5513", "#b87019", "#e58d26", "#ffa94d", "#ffc890", "#ffe8cf"] },
-      "navy": { "role": "neutral", "displayName": "Workbench Navy", "canonical": "#16283b", "tonalRamp": ["#0b1620", "#0f1d2c", "#16283b", "#1b3047", "#2b4a6a", "#7f98b2", "#9fb6cc", "#e8eef4"] }
+      "signature-blue": {
+        "role": "primary",
+        "displayName": "Signature Blue",
+        "canonical": "#3c6d9d",
+        "tonalRamp": [
+          "#0e1d2d",
+          "#16283b",
+          "#22405f",
+          "#2f5680",
+          "#3c6d9d",
+          "#5d8ab6",
+          "#8fb8e0",
+          "#dce8f4"
+        ]
+      },
+      "attention-orange": {
+        "role": "tertiary",
+        "displayName": "Attention Orange",
+        "canonical": "#ffa94d",
+        "tonalRamp": [
+          "#3a2408",
+          "#5e3a0e",
+          "#8a5513",
+          "#b87019",
+          "#e58d26",
+          "#ffa94d",
+          "#ffc890",
+          "#ffe8cf"
+        ]
+      },
+      "navy": {
+        "role": "neutral",
+        "displayName": "Workbench Navy",
+        "canonical": "#16283b",
+        "tonalRamp": [
+          "#0b1620",
+          "#0f1d2c",
+          "#16283b",
+          "#1b3047",
+          "#2b4a6a",
+          "#7f98b2",
+          "#9fb6cc",
+          "#e8eef4"
+        ]
+      }
     },
     "typographyMeta": {
-      "display": { "displayName": "Display", "purpose": "Title slide only." },
-      "headline": { "displayName": "Headline", "purpose": "Slide titles and chapter titles." },
-      "statement": { "displayName": "Statement", "purpose": "Single-sentence statement slides." },
-      "body": { "displayName": "Body", "purpose": "Lists and prose." },
-      "code": { "displayName": "Code", "purpose": "Code cards." },
-      "code-dense": { "displayName": "Code dense", "purpose": "Long code that must stay whole." },
-      "label": { "displayName": "Label", "purpose": "Running head, pills, table headers, chart labels." }
+      "display": {
+        "displayName": "Display",
+        "purpose": "Title slide only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Slide titles and chapter titles."
+      },
+      "statement": {
+        "displayName": "Statement",
+        "purpose": "Single-sentence statement slides."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Lists and prose."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Code cards."
+      },
+      "code-dense": {
+        "displayName": "Code dense",
+        "purpose": "Long code that must stay whole."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Running head, pills, table headers, chart labels."
+      }
     },
-    "shadows": [{ "name": "ambient", "value": "0 20px 60px rgba(0, 0, 0, 0.35)", "purpose": "Code cards and figure shots." }],
-    "motion": [{ "name": "slide", "value": "reveal.js slide transition; data-transition=\"none\" between code steps", "purpose": "Keep code still while the highlight moves." }],
-    "breakpoints": [{ "name": "canvas", "value": "1920x1080" }]
+    "shadows": [
+      {
+        "name": "ambient",
+        "value": "0 20px 60px rgba(0, 0, 0, 0.35)",
+        "purpose": "Code cards and figure shots."
+      }
+    ],
+    "motion": [
+      {
+        "name": "slide",
+        "value": "reveal.js slide transition; data-transition=\"none\" between code steps",
+        "purpose": "Keep code still while the highlight moves."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "canvas",
+        "value": "1920x1080"
+      }
+    ]
   },
   "components": [
     {
@@ -28,7 +108,7 @@
       "refersTo": "code-card",
       "description": "Editor-style card holding the slide's code with one highlighted range.",
       "html": "<div class=\"ds-code-card\"><div class=\"ds-code-bar\">HeaderParser.cs</div><pre class=\"ds-code\"><span class=\"ds-kw\">static int</span> ParsePort(ReadOnlySpan&lt;<span class=\"ds-kw\">byte</span>&gt; header)\n<span class=\"ds-hl\">    <span class=\"ds-kw\">var</span> value = header[(colon + <span class=\"ds-num\">1</span>)..];</span></pre></div>",
-      "css": ".ds-code-card { background: #0f1d2c; border-radius: 20px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.35); color: #e8eef4; font-family: 'JetBrains Mono', monospace; } .ds-code-bar { height: 32px; display: flex; align-items: center; padding-left: 64px; background: radial-gradient(circle at 18px 16px, #ff5f57 5px, transparent 6px), radial-gradient(circle at 34px 16px, #febc2e 5px, transparent 6px), radial-gradient(circle at 50px 16px, #28c840 5px, transparent 6px), #1b3047; color: #9fb6cc; font-size: 12px; } .ds-code { margin: 0; padding: 14px 20px; font-size: 16px; line-height: 1.45; white-space: pre; } .ds-kw { color: #8ab4ff; } .ds-num { color: #d9a2ff; } .ds-hl { display: block; background: #22405f; margin: 0 -20px; padding: 0 20px; }"
+      "css": ".ds-code-card { background: #0f1d2c; border-radius: 20px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,0.25); color: #e8eef4; font-family: 'JetBrains Mono', monospace; } .ds-code-bar { height: 32px; display: flex; align-items: center; padding-left: 64px; background: radial-gradient(circle at 18px 16px, #2b4a6a 5px, transparent 6px), radial-gradient(circle at 34px 16px, #2b4a6a 5px, transparent 6px), radial-gradient(circle at 50px 16px, #2b4a6a 5px, transparent 6px), #1b3047; color: #9fb6cc; font-size: 12px; } .ds-code { margin: 0; padding: 14px 20px; font-size: 16px; line-height: 1.45; white-space: pre; } .ds-kw { color: #8ab4ff; } .ds-num { color: #d9a2ff; } .ds-hl { display: block; background: #22405f; box-shadow: inset 4px 0 0 #ffa94d; margin: 0 -20px; padding: 0 20px; }"
     },
     {
       "name": "Pill",
@@ -73,10 +153,19 @@
       "Running head breadcrumb and chapter progress generated from the slide markup"
     ],
     "rules": [
-      { "name": "The One Orange Rule", "body": "A slide has one orange focus: a title phrase, the key result, or a figure's callouts. Orange is never a syntax colour.", "section": "colors" },
-      { "name": "The Blue Means Chapter Rule", "body": "A full signature-blue background only appears on title, chapter and statement slides.", "section": "colors" }
+      {
+        "name": "The One Orange Rule",
+        "body": "White carries primary information, muted white supports it, blue gives structure, orange marks what to look at now. A slide has one dominant orange focus; small markers (the code gutter marker) may point at it. Orange is never a syntax colour or permanent chrome.",
+        "section": "colors"
+      },
+      {
+        "name": "The Blue Means Chapter Rule",
+        "body": "A full signature-blue background only appears on title, chapter and takeaway slides.",
+        "section": "colors"
+      }
     ],
     "dos": [
+      "Do use fast fades (300ms) for content, a horizontal slide into chapters, `data-transition=\"none\"` when only the highlight moves, auto-animate for refactorings, and fragments for benchmark and profiler reveals.",
       "Do keep one highlighted range per code slide and duplicate the slide (with `data-transition=\"none\"`) to step through ranges, so the PDF keeps every step.",
       "Do mark missing measurements or PR links with a `.pill.pending`, never with invented values.",
       "Do keep code at 40px; use `.dense` (30px) only for code that must stay whole.",

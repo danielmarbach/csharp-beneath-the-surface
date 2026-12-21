@@ -208,7 +208,7 @@
   width: 1560px;
   border-radius: 20px;
   background: var(--card);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
   overflow: hidden;
 }
 
@@ -219,9 +219,9 @@
   height: 64px;
   padding-left: 128px;
   background:
-    radial-gradient(circle at 35px 32px, #ff5f57 9px, transparent 10px),
-    radial-gradient(circle at 67px 32px, #febc2e 9px, transparent 10px),
-    radial-gradient(circle at 99px 32px, #28c840 9px, transparent 10px),
+    radial-gradient(circle at 35px 32px, var(--line) 9px, transparent 10px),
+    radial-gradient(circle at 67px 32px, var(--line) 9px, transparent 10px),
+    radial-gradient(circle at 99px 32px, var(--line) 9px, transparent 10px),
     var(--card-bar);
   font-family: var(--font-mono);
   font-size: 24px;
@@ -252,22 +252,26 @@
 .reveal .code-card.dense pre { font-size: 30px; }
 .reveal .code-card.wide { width: 100%; }
 
+.reveal .code-card code:has(> table) { padding-left: 0; padding-right: 0; }
 .reveal .code-card .hljs table { width: 100%; border-collapse: collapse; margin: 0; }
 .reveal .code-card .hljs td { padding: 0; border: 0; }
+.reveal .code-card .hljs td.hljs-ln-code { padding: 0 40px; }
 .reveal .code-card .hljs-ln-numbers { display: none; }
 .reveal .code-card.numbered .hljs-ln-numbers {
   display: table-cell;
   width: 2.2em;
-  padding-right: 0.8em;
+  padding: 0 0.8em 0 40px;
   color: var(--faint);
   opacity: 1;
 }
+.reveal .code-card.numbered .hljs td.hljs-ln-code { padding-left: 0; }
 
-.reveal .code-card .hljs.has-highlights tr:not(.highlight-line) { opacity: 0.5; }
+/* Inactive lines stay readable on a washed-out projector; the active range gets a wash and an orange gutter marker. */
+.reveal .code-card .hljs.has-highlights tr:not(.highlight-line) { opacity: 0.62; }
 .reveal .code-card .hljs.has-highlights tr.highlight-line td { background: var(--line-tint); }
-.reveal .code-card .hljs.has-highlights tr.highlight-line td:first-child { box-shadow: -40px 0 0 var(--line-tint); }
-.reveal .code-card .hljs.has-highlights tr.highlight-line td:last-child { box-shadow: 40px 0 0 var(--line-tint); }
-.reveal .code-card.numbered .hljs.has-highlights tr.highlight-line .hljs-ln-numbers { color: var(--accent); font-weight: 700; }
+.reveal .code-card:not(.numbered) .hljs.has-highlights tr.highlight-line .hljs-ln-code,
+.reveal .code-card.numbered .hljs.has-highlights tr.highlight-line .hljs-ln-numbers { box-shadow: inset 8px 0 0 var(--accent); }
+.reveal .code-card.numbered .hljs.has-highlights tr.highlight-line .hljs-ln-numbers { color: var(--text); font-weight: 700; }
 
 /* Every token colour keeps ≥ 7:1 on the card and ≥ 4.5:1 on a highlighted line; orange is never a token colour. */
 .reveal .hljs-keyword,
@@ -302,6 +306,7 @@
   margin-top: 48px;
 }
 .reveal .split .code-card { width: auto; margin-top: 0; }
+.reveal .split .code-card pre { font-size: 36px; }
 .reveal .split > div:last-child { font-size: 34px; color: var(--muted); }
 .reveal .split > div:last-child strong { color: var(--text); }
 .reveal .split ul,
@@ -432,7 +437,7 @@
   counter-reset: callout;
   border-radius: 16px;
   background: var(--card);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
 }
 .reveal .figure .shot img { display: block; width: 100%; margin: 0; border-radius: 16px; }
 .reveal .figure .shot.placeholder {
@@ -487,8 +492,8 @@
   right: var(--pad-x);
   bottom: 88px;
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 28px;
 }
 .reveal .byline .speaker { font-family: var(--font-display); font-size: 48px; font-weight: 800; letter-spacing: -0.02em; }
 
@@ -514,14 +519,6 @@
   bottom: 110px;
   width: 760px;
 }
-.reveal .progress-steps .label {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 16px;
-  font-family: var(--font-mono);
-  font-size: 22px;
-  color: var(--on-brand-muted);
-}
 .reveal .progress-steps .track { display: flex; gap: 10px; }
 .reveal .progress-steps .track span { flex: 1; height: 14px; border-radius: 4px; border: 2px solid var(--on-brand-muted); }
 .reveal .progress-steps .track span.done { background: var(--on-brand-muted); }
@@ -529,7 +526,7 @@
 
 .reveal .statement-slide { display: flex !important; flex-direction: column; justify-content: center; padding-top: 0 !important; }
 .reveal .statement-slide p {
-  max-width: 1560px;
+  max-width: 1600px;
   font-family: var(--font-display);
   font-size: 104px;
   font-weight: 800;
@@ -537,7 +534,25 @@
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
-.reveal .statement-slide .source { color: var(--on-brand-muted); font-size: 30px; }
+.reveal .statement-slide .source { color: var(--muted); font-size: 30px; }
+.reveal .slides section.brand.statement-slide .source { color: var(--on-brand-muted); }
+
+/* Orange fails contrast on the signature blue, so emphasis there uses a lighter orange. */
+.reveal .slides section.brand u { text-decoration-color: #ffc27a; }
+
+.reveal .result-slide { display: flex !important; flex-direction: column; justify-content: center; padding-top: 0 !important; }
+.reveal .result-slide .result {
+  font-family: var(--font-display);
+  font-size: 300px;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.05em;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.reveal .result-slide .result small { font-size: 0.4em; letter-spacing: -0.03em; color: var(--text); }
+.reveal .result-slide .what { margin-top: 40px; max-width: 1400px; font-size: 48px; color: var(--muted); }
+.reveal .result-slide .what strong { color: var(--text); }
 
 /* ---------- Route: chapters as stops on one line ---------- */
 
@@ -637,4 +652,5 @@
 .reveal .closing .handles dt { color: var(--muted); }
 
 .reveal .controls { color: var(--brand-light); }
-.reveal .progress { height: 6px; color: var(--accent); background: rgba(0, 0, 0, 0.25); }
+.reveal[data-transition-speed='fast'] .slides section { transition-duration: 300ms; }
+.reveal .progress { height: 3px; color: var(--brand-light); background: transparent; }

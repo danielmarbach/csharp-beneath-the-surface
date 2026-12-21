@@ -129,7 +129,7 @@ Deep navy and one confident blue, with orange held in reserve.
 - **Signature Blue** (#3c6d9d): full-bleed title, chapter and statement slides; bullet squares, table header rule, chart bars, link underlines.
 
 ### Tertiary
-- **Attention Orange** (#ffa94d): the one emphasized phrase underline in a heading, the winning number, the current route stop, callout frames, the live-demo pill, the progress bar.
+- **Attention Orange** (#ffa94d): what the audience should look at right now: the emphasized heading phrase, the gutter marker of the active code lines, the key benchmark number, profiler callouts, the current route stop, the live-demo pill. On the signature blue the underline switches to a lighter orange (#ffc27a) to keep contrast.
 
 ### Neutral
 - **Workbench Navy** (#16283b): every content slide.
@@ -138,9 +138,9 @@ Deep navy and one confident blue, with orange held in reserve.
 - **Text** (#e8eef4), **Muted** (#9fb6cc), **Faint** (#7f98b2): body, secondary text, separators.
 
 ### Named Rules
-**The One Orange Rule.** A slide has one orange focus: a title phrase, the key result, or a figure's callouts. Orange is never a syntax colour.
+**The One Orange Rule.** White carries primary information, muted white supports it, blue gives structure, orange marks what to look at now. A slide has one dominant orange focus; small markers (the code gutter marker) may point at it. Orange is never a syntax colour or permanent chrome.
 
-**The Blue Means Chapter Rule.** A full signature-blue background only appears on title, chapter and statement slides.
+**The Blue Means Chapter Rule.** A full signature-blue background only appears on title, chapter and takeaway slides.
 
 ## Typography
 
@@ -151,7 +151,8 @@ Deep navy and one confident blue, with orange held in reserve.
 ### Hierarchy
 - **Display** (800, 136px, 1.02, -0.035em): title slide only.
 - **Headline** (800, 88px, 1.02, -0.035em): slide titles; chapter titles at 112px.
-- **Statement** (800, 104px, 1.04): statement slides; quotes at 64px/700.
+- **Statement** (800, 104px, 1.04): punchline, question and takeaway slides; quotes at 64px/700.
+- **Result** (800, 300px, 0.95, -0.05em): the single dominant number on a benchmark reveal.
 - **Body** (400, 40px, 1.4): lists and prose; side commentary at 34px.
 - **Code** (40px, 1.45; dense 30px): code cards; compare columns at 30px.
 - **Label** (mono, 22–24px): running head, pills, table headers, chart labels.
@@ -165,7 +166,7 @@ Fixed 1920×1080 canvas scaled by reveal.js. Slides pad 150px from the top and 1
 Mostly flat with one ambient shadow for objects that hold content.
 
 **Shadow Vocabulary**
-- `0 20px 60px rgba(0, 0, 0, 0.35)`: code cards and figure shots.
+- `0 12px 32px rgba(0, 0, 0, 0.25)`: code cards and figure shots.
 
 ## Shapes
 
@@ -173,7 +174,7 @@ Code cards 20px radius, content cards 18px, figure shots 16px, pills fully round
 
 ## Components
 
-- **Code card:** card ink, window bar with three dots and the file name from `data-file`, 40px code, one highlighted range on the wash; `.dense` (30px), `.wide` (full width), `.numbered` (line numbers, highlighted numbers in orange).
+- **Code card:** card ink, window bar with three monochrome dots and the file name from `data-file`, 40px code. The active range sits on the wash with an 8px orange gutter marker spanning the full card width; inactive lines stay at 62% opacity. Variants: `.dense` (30px), `.wide` (full width), `.numbered` (line numbers). Three layouts: full width, side by side (`.compare`, 30px, max ~40 characters per line), and with annotations (`.split`, 36px).
 - **Compare:** before/after figures with a mono caption and a drawn − / + badge.
 - **Benchmark table:** mono tabular numbers right-aligned, blue header rule, `baseline` tag drawn on the baseline row, best row on the row tint with the key value in orange.
 - **Bars:** outlined bars for before, solid blue for after, one orange bar for the key result, direct mono value labels.
@@ -181,13 +182,16 @@ Code cards 20px radius, content cards 18px, figure shots 16px, pills fully round
 - **Quote:** bordered card like the reference card, large orange opening mark as the slide focus, display-face quote at 64px, source row under a hairline with the site in mono.
 - **Cards:** bordered grid with a mono pill, title and text; one `.key` card in orange.
 - **Pills:** mono, round; `.pending` dashed for missing evidence, `.demo` filled orange.
-- **Chapter slide (signature):** signature blue, large title, faint oversized numeral, progress track with done, current and future segments.
+- **Chapter slide (signature):** signature blue, large title, faint oversized numeral and a segmented progress track (done, current, future). No running head, label or fraction: the numeral and track say it all.
+- **Statement slides:** `.statement-slide` on navy for punchlines and audience questions, `.brand.statement-slide` on the signature blue for takeaways; one underlined phrase.
+- **Result slide:** `.result-slide` with one orange number and a sentence saying what was measured, followed by the detailed table.
 - **Route:** chapters as numbered stops on a dotted line; done stops blue, current orange.
-- **Running head:** mono slide counter plus chapter › topic breadcrumb.
+- **Running head:** mono slide counter (optional, `data-slide-counter="off"` on `.slides`) plus chapter › topic breadcrumb; content slides only. The reveal.js progress bar is a 3px blue line.
 
 ## Do's and Don'ts
 
 ### Do:
+- **Do** use fast fades (300ms) for content, a horizontal slide into chapters, `data-transition="none"` when only the highlight moves, auto-animate for refactorings, and fragments for benchmark and profiler reveals.
 - **Do** keep one highlighted range per code slide and duplicate the slide (with `data-transition="none"`) to step through ranges, so the PDF keeps every step.
 - **Do** mark missing measurements or PR links with a `.pill.pending`, never with invented values.
 - **Do** keep code at 40px; use `.dense` (30px) only for code that must stay whole.
