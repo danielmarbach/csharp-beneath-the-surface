@@ -45,7 +45,7 @@ Navigation is linear: left/right (or a presenter clicker) walks through every sl
 | Benchmark bars | `<div class="bars">` with `.bar` (`.outline` for before, `.key` for the result) and `--value` widths |
 | Profiler figure | `<div class="figure">` with `.shot` image, `.callout` frames and a numbered legend |
 | Cards | `<div class="cards" style="--cols: 4">`, one `.key` card |
-| Quote | `<blockquote>` followed by `<p class="source">` |
+| Quote | `<figure class="quote">` with `<blockquote>` and a `<figcaption>` holding `.site` and the source link |
 | Reference / PR | `<div class="reference">` with `.repo`, `.title`, `.url` |
 | Statement | `<section class="brand statement-slide" data-background-color="#3c6d9d">` |
 

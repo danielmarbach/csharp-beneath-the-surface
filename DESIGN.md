@@ -151,7 +151,7 @@ Deep navy and one confident blue, with orange held in reserve.
 ### Hierarchy
 - **Display** (800, 136px, 1.02, -0.035em): title slide only.
 - **Headline** (800, 88px, 1.02, -0.035em): slide titles; chapter titles at 112px.
-- **Statement** (800, 104px, 1.04): statement slides; quotes at 68px/700.
+- **Statement** (800, 104px, 1.04): statement slides; quotes at 64px/700.
 - **Body** (400, 40px, 1.4): lists and prose; side commentary at 34px.
 - **Code** (40px, 1.45; dense 30px): code cards; compare columns at 30px.
 - **Label** (mono, 22–24px): running head, pills, table headers, chart labels.
@@ -178,6 +178,7 @@ Code cards 20px radius, content cards 18px, figure shots 16px, pills fully round
 - **Benchmark table:** mono tabular numbers right-aligned, blue header rule, `baseline` tag drawn on the baseline row, best row on the row tint with the key value in orange.
 - **Bars:** outlined bars for before, solid blue for after, one orange bar for the key result, direct mono value labels.
 - **Figure:** screenshot with numbered orange callout frames and a matching numbered legend.
+- **Quote:** bordered card like the reference card, large orange opening mark as the slide focus, display-face quote at 64px, source row under a hairline with the site in mono.
 - **Cards:** bordered grid with a mono pill, title and text; one `.key` card in orange.
 - **Pills:** mono, round; `.pending` dashed for missing evidence, `.demo` filled orange.
 - **Chapter slide (signature):** signature blue, large title, faint oversized numeral, progress track with done, current and future segments.
