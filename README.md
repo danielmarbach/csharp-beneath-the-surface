@@ -29,6 +29,30 @@ npm run pdf        # export dist/ to slides.pdf with decktape (run build first)
 
 Navigation is linear: left/right (or a presenter clicker) walks through every slide, including vertical stacks. Press `S` for speaker notes, `Esc` for the overview.
 
+## Slide template
+
+`index.html` doubles as the template gallery; copy a slide and replace its content. The design system is described in [`DESIGN.md`](DESIGN.md), the styles live in [`src/theme.css`](src/theme.css).
+
+| Slide | Markup |
+|---|---|
+| Title | `<section class="brand title-slide no-head" data-background-color="#3c6d9d">` |
+| Chapter | `<section class="chapter-slide" data-short="Short name"><h2>Title</h2></section>` (numeral and progress are added automatically) |
+| Agenda / recap | `<div class="route" data-progress="none\|all\|auto"></div>` (stops come from the chapter slides) |
+| Code | `<div class="code-card" data-file="File.cs"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="6-7">` (add `dense`, `wide`, `numbered`) |
+| Code + commentary | `<div class="split">` with a code card and a list |
+| Before / after | `<div class="compare">` with `<figure>` and `<figure class="after">` |
+| Benchmark table | `<table class="bench">`, rows `.baseline` and `.best`, key cell `.key` |
+| Benchmark bars | `<div class="bars">` with `.bar` (`.outline` for before, `.key` for the result) and `--value` widths |
+| Profiler figure | `<div class="figure">` with `.shot` image, `.callout` frames and a numbered legend |
+| Cards | `<div class="cards" style="--cols: 4">`, one `.key` card |
+| Quote | `<blockquote>` followed by `<p class="source">` |
+| Reference / PR | `<div class="reference">` with `.repo`, `.title`, `.url` |
+| Statement | `<section class="brand statement-slide" data-background-color="#3c6d9d">` |
+
+Every slide gets a running head with the slide counter and a breadcrumb: the current chapter plus the slide's `data-crumb`. Underline one heading phrase with `<u>` to mark the slide's focus. Mark missing evidence with `<span class="pill pending">`.
+
+To step through code, duplicate the slide with a new `data-line-numbers` range and `data-transition="none"`, so the PDF keeps every step.
+
 ## Publishing
 
 Every push to `main` runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which builds the deck, exports the PDF with decktape, deploys to GitHub Pages and commits the refreshed `slides.pdf` back to `main`.

@@ -5,52 +5,293 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>C# Beneath the Surface: Pushing Performance Beyond the Usual Limits</title>
     <meta name="author" content="Daniel Marbach" />
-    <link rel="icon" href="data:," />
     <meta name="description" content="C# is commonly seen as a high-level language with hard performance ceilings. How far can you actually push it?" />
+    <link rel="icon" href="data:," />
   </head>
   <body>
     <div class="reveal">
       <div class="slides">
-        <section class="title-slide">
+        <!-- Title -->
+        <section class="brand title-slide no-head" data-background-color="#3c6d9d">
           <h1>C# Beneath the Surface</h1>
-          <p class="subtitle">Pushing Performance Beyond the Usual Limits</p>
-          <p class="speaker">Daniel Marbach</p>
+          <p class="subtitle">Pushing performance beyond the usual limits</p>
+          <div class="byline">
+            <div class="speaker">Daniel Marbach</div>
+            <dl class="handles">
+              <div><dt>bluesky</dt><dd>@daniel.openplace.net</dd></div>
+              <div><dt>github</dt><dd>danielmarbach</dd></div>
+              <div><dt>linkedin</dt><dd>in/daniel-marbach-49857939</dd></div>
+            </dl>
+          </div>
         </section>
 
-        <section>
-          <h2>How deep does the rabbit hole go?</h2>
-          <ul>
-            <li>Allocation reduction: pooling and reuse</li>
-            <li>Direct memory access with <code>Span&lt;T&gt;</code> and friends</li>
-            <li>Removing abstraction overhead</li>
-            <li>Shifting work from runtime to compile time</li>
-            <li>Runtime and language features that don't get much attention</li>
-            <li>When redesign beats micro-optimization</li>
-          </ul>
+        <!-- Agenda: chapters as stops, filled from the chapter slides -->
+        <section data-crumb="Agenda">
+          <h2>How deep does the <u>rabbit hole</u> go?</h2>
+          <div class="route" data-progress="none"></div>
         </section>
 
-        <section>
-          <section>
-            <h2>Pooling and reuse</h2>
-          </section>
-          <section>
-            <h2>Span&lt;T&gt; recap</h2>
-            <pre><code class="language-csharp" data-trim data-line-numbers>
-static int CountSpaces(ReadOnlySpan&lt;char&gt; text)
+        <!-- Chapter -->
+        <section class="chapter-slide" data-short="Pooling and reuse">
+          <h2>Pooling and reuse</h2>
+        </section>
+
+        <!-- Cards -->
+        <section data-crumb="What to look for">
+          <h2>Four places the <u>time goes</u></h2>
+          <div class="cards" style="--cols: 4">
+            <div><span class="pill">alloc</span><h3>Allocations</h3>Every object the GC has to find again later.</div>
+            <div class="key"><span class="pill">copy</span><h3>Copies</h3>Bytes moved only to be read once.</div>
+            <div><span class="pill">call</span><h3>Indirection</h3>Interfaces, delegates and closures on the hot path.</div>
+            <div><span class="pill">init</span><h3>Startup work</h3>Reflection that could have run at compile time.</div>
+          </div>
+        </section>
+
+        <!-- Code: full card with one highlighted range -->
+        <section class="chapter-slide" data-short="Span and memory">
+          <h2>Span and direct memory access</h2>
+        </section>
+
+        <section data-crumb="Parsing without strings">
+          <h2>Slice, <u>don’t copy</u></h2>
+          <div class="code-card" data-file="HeaderParser.cs">
+            <pre><code class="language-csharp" data-trim data-noescape data-line-numbers="6-7">
+static int ParsePort(ReadOnlySpan&lt;byte&gt; header)
 {
-    int count = 0;
-    foreach (var c in text)
-    {
-        if (c == ' ') count++;
-    }
-    return count;
+    int colon = header.IndexOf((byte)':');
+    if (colon &lt; 0) return -1;
+
+    var value = header[(colon + 1)..].Trim((byte)' ');
+    return Utf8Parser.TryParse(value, out int port, out _)
+        ? port
+        : -1;
 }
             </code></pre>
-          </section>
+          </div>
+          <aside class="notes">Highlight one range per slide. Duplicate the slide to step through ranges so the PDF keeps every step.</aside>
         </section>
 
-        <section>
-          <h2>Thank you</h2>
+        <!-- Before / after -->
+        <section data-crumb="Parsing without strings">
+          <h2>Same result, <u>no string</u></h2>
+          <div class="compare">
+            <figure>
+              <figcaption>before</figcaption>
+              <div class="code-card" data-file="HeaderParser.cs">
+                <pre><code class="language-csharp" data-trim data-noescape>
+static int ParsePort(string header)
+{
+    var parts = header.Split(':');
+    if (parts.Length &lt; 2) return -1;
+    return int.TryParse(
+        parts[1].Trim(), out var port)
+        ? port : -1;
+}
+                </code></pre>
+              </div>
+            </figure>
+            <figure class="after">
+              <figcaption>after</figcaption>
+              <div class="code-card" data-file="HeaderParser.cs">
+                <pre><code class="language-csharp" data-trim data-noescape>
+static int ParsePort(ReadOnlySpan&lt;byte&gt; h)
+{
+    int colon = h.IndexOf((byte)':');
+    if (colon &lt; 0) return -1;
+    var value = h[(colon + 1)..].Trim((byte)' ');
+    return Utf8Parser.TryParse(
+        value, out int port, out _) ? port : -1;
+}
+                </code></pre>
+              </div>
+            </figure>
+          </div>
+        </section>
+
+        <!-- Long code, stepped across slides -->
+        <section class="chapter-slide" data-short="Abstraction overhead">
+          <h2>Removing abstraction overhead</h2>
+        </section>
+
+        <section data-crumb="Behavior pipeline">
+          <h2>Where the <u>closure</u> hides</h2>
+          <div class="code-card dense numbered wide" data-file="BehaviorChain.cs">
+            <pre><code class="language-csharp" data-trim data-noescape data-line-numbers="9-11">
+public sealed class BehaviorChain
+{
+    readonly IBehavior[] behaviors;
+
+    public BehaviorChain(IBehavior[] behaviors) =&gt; this.behaviors = behaviors;
+
+    public Task Invoke(IMessageContext context) =&gt; Invoke(context, 0);
+
+    Task Invoke(IMessageContext context, int index) =&gt;
+        index == behaviors.Length
+            ? Task.CompletedTask
+            : behaviors[index].Invoke(context, ctx =&gt; Invoke(ctx, index + 1));
+}
+            </code></pre>
+          </div>
+        </section>
+
+        <section data-crumb="Behavior pipeline" data-transition="none">
+          <h2>Where the <u>closure</u> hides</h2>
+          <div class="code-card dense numbered wide" data-file="BehaviorChain.cs">
+            <pre><code class="language-csharp" data-trim data-noescape data-line-numbers="12">
+public sealed class BehaviorChain
+{
+    readonly IBehavior[] behaviors;
+
+    public BehaviorChain(IBehavior[] behaviors) =&gt; this.behaviors = behaviors;
+
+    public Task Invoke(IMessageContext context) =&gt; Invoke(context, 0);
+
+    Task Invoke(IMessageContext context, int index) =&gt;
+        index == behaviors.Length
+            ? Task.CompletedTask
+            : behaviors[index].Invoke(context, ctx =&gt; Invoke(ctx, index + 1));
+}
+            </code></pre>
+          </div>
+          <aside class="notes">Same code, next range. data-transition="none" keeps the code still while the highlight moves.</aside>
+        </section>
+
+        <!-- Code with commentary -->
+        <section data-crumb="Behavior pipeline">
+          <h2>What the compiler <u>generates</u></h2>
+          <div class="split">
+            <div class="code-card" data-file="BehaviorChain.cs (lowered)">
+              <pre><code class="language-csharp" data-trim data-noescape data-line-numbers="3-4">
+var closure = new DisplayClass();
+closure.chain = this;
+closure.index = index;
+var next = new Func&lt;IMessageContext, Task&gt;(
+    closure.Invoke);
+return behaviors[index]
+    .Invoke(context, next);
+              </code></pre>
+            </div>
+            <div>
+              <ul>
+                <li><strong>Two allocations</strong> per behavior, per message</li>
+                <li>The delegate captures <code>index</code></li>
+                <li>Fix: pass state explicitly</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- Benchmark table -->
+        <section data-crumb="Benchmarks">
+          <h2>Before and after</h2>
+          <table class="bench">
+            <thead>
+              <tr><th>Method</th><th class="num">Depth</th><th class="num">Mean</th><th class="num">Ratio</th><th class="num">Gen0</th><th class="num">Allocated</th></tr>
+            </thead>
+            <tbody>
+              <tr class="baseline"><td>Before</td><td class="num">40</td><td class="num">23.054 ms</td><td class="num">1.00</td><td class="num">12218.75</td><td class="num">76,800,012 B</td></tr>
+              <tr class="best"><td>After</td><td class="num">40</td><td class="num">5.192 ms</td><td class="num">0.23</td><td class="num">–</td><td class="num key">3 B</td></tr>
+            </tbody>
+          </table>
+          <p class="source">Sample data: pipeline benchmark from <em>Beyond Simple Benchmarks</em>. <span class="pill pending">replace with this talk’s results</span></p>
+        </section>
+
+        <!-- Benchmark bars -->
+        <section data-crumb="Benchmarks">
+          <h2>Mean time by pipeline depth</h2>
+          <div class="bars">
+            <div class="label">Before · 10</div><div class="bar outline" style="--value: 24.6%"><span>7.083 ms</span></div>
+            <div class="label">After · 10</div><div class="bar" style="--value: 5.5%"><span>1.588 ms</span></div>
+            <div class="label">Before · 20</div><div class="bar outline" style="--value: 38.1%"><span>10.989 ms</span></div>
+            <div class="label">After · 20</div><div class="bar" style="--value: 9.8%"><span>2.830 ms</span></div>
+            <div class="label">Before · 40</div><div class="bar outline" style="--value: 80%"><span>23.054 ms</span></div>
+            <div class="label">After · 40</div><div class="bar key" style="--value: 18%"><span>5.192 ms</span></div>
+          </div>
+          <div class="legend"><span class="outline">before</span><span>after</span></div>
+          <p class="source">Sample data: pipeline benchmark from <em>Beyond Simple Benchmarks</em>.</p>
+        </section>
+
+        <!-- Profiler figure with callouts -->
+        <section data-crumb="Profiling">
+          <h2>What the profiler shows</h2>
+          <div class="figure">
+            <div class="shot placeholder">
+              profiler screenshot goes here
+              <div class="callout" style="top: 120px; left: 160px; --w: 420px; --h: 90px"></div>
+              <div class="callout" style="top: 420px; left: 520px; --w: 300px; --h: 140px"></div>
+            </div>
+            <ol>
+              <li>Closure allocations dominate the hot path</li>
+              <li>Delegate invocation shows up per behavior</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- Chapter -->
+        <section class="chapter-slide" data-short="Compile time">
+          <h2>Shifting work from runtime to compile time</h2>
+        </section>
+
+        <!-- Live demo steps -->
+        <section data-crumb="Source generators">
+          <span class="pill demo">live demo · 4 min</span>
+          <h2 style="margin-top: 24px">From reflection to generated code</h2>
+          <ol>
+            <li>Run the reflection-based registration</li>
+            <li>Add the source generator</li>
+            <li>Inspect the generated file</li>
+            <li>Compare startup with the profiler</li>
+          </ol>
+          <div class="pills"><span class="pill">.NET 10</span><span class="pill">Roslyn</span><span class="pill">BenchmarkDotNet</span></div>
+        </section>
+
+        <!-- Quote -->
+        <section data-crumb="Why it matters">
+          <blockquote>“We were able to see Azure Compute cost reduction of up to 50% per month, on average we observed 24% monthly cost reduction after migrating to .NET 6.”</blockquote>
+          <p class="source"><a href="https://devblogs.microsoft.com/dotnet/microsoft-teams-infrastructure-and-azure-communication-services-journey-to-dotnet-6/">Microsoft Teams’ Infrastructure and Azure Communication Services’ Journey to .NET 6</a></p>
+        </section>
+
+        <!-- Reference -->
+        <section data-crumb="Further reading">
+          <h2>Read the <u>full story</u></h2>
+          <div class="reference">
+            <div class="repo">particular.net/blog</div>
+            <div class="title">10X faster execution with compiled expression trees</div>
+            <div class="url"><a href="https://particular.net/blog/10x-faster-execution-with-compiled-expression-trees">particular.net/blog/10x-faster-execution-with-compiled-expression-trees</a></div>
+          </div>
+          <div class="pills"><span class="pill pending">PR link pending</span></div>
+        </section>
+
+        <!-- Chapter -->
+        <section class="chapter-slide" data-short="Redesign">
+          <h2>When redesign beats micro-optimization</h2>
+        </section>
+
+        <!-- Statement -->
+        <section class="brand statement-slide" data-background-color="#3c6d9d" data-crumb="The question">
+          <p>Measure first. Then decide how deep to go.</p>
+        </section>
+
+        <!-- Recap -->
+        <section data-crumb="Recap">
+          <h2>How deep we <u>went</u></h2>
+          <div class="route" data-progress="all"></div>
+        </section>
+
+        <!-- Closing -->
+        <section class="closing" data-crumb="Thank you">
+          <h2>Thank <u>you</u></h2>
+          <ul>
+            <li>Pool and reuse before you rewrite</li>
+            <li>Span lets you work on the bytes you already have</li>
+            <li>Move work to compile time when the shape is known</li>
+            <li>Redesign when the next micro-optimization stops paying</li>
+          </ul>
+          <dl class="handles">
+            <div><dt>slides &amp; code</dt><dd>github.com/danielmarbach/csharp-beneath-the-surface</dd></div>
+            <div><dt>bluesky</dt><dd>@daniel.openplace.net</dd></div>
+            <div><dt>github</dt><dd>danielmarbach</dd></div>
+          </dl>
         </section>
       </div>
     </div>

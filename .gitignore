@@ -161,3 +161,11 @@ vite.config.ts.timestamp-*
 
 # Per-machine agent settings (Impeccable design hook lives here)
 .claude/settings.local.json
+
+# Impeccable scratch output
+.impeccable/mocks/
+
+# Reference decks and other PDFs; only the generated deck is published
+/*.pdf
+!/slides.pdf
+.DS_Store

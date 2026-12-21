@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T21:45:00+01:00",
+  "title": "Design System: C# Beneath the Surface",
+  "extensions": {
+    "colorMeta": {
+      "signature-blue": { "role": "primary", "displayName": "Signature Blue", "canonical": "#3c6d9d", "tonalRamp": ["#0e1d2d", "#16283b", "#22405f", "#2f5680", "#3c6d9d", "#5d8ab6", "#8fb8e0", "#dce8f4"] },
+      "attention-orange": { "role": "tertiary", "displayName": "Attention Orange", "canonical": "#ffa94d", "tonalRamp": ["#3a2408", "#5e3a0e", "#8a5513", "#b87019", "#e58d26", "#ffa94d", "#ffc890", "#ffe8cf"] },
+      "navy": { "role": "neutral", "displayName": "Workbench Navy", "canonical": "#16283b", "tonalRamp": ["#0b1620", "#0f1d2c", "#16283b", "#1b3047", "#2b4a6a", "#7f98b2", "#9fb6cc", "#e8eef4"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Title slide only." },
+      "headline": { "displayName": "Headline", "purpose": "Slide titles and chapter titles." },
+      "statement": { "displayName": "Statement", "purpose": "Single-sentence statement slides." },
+      "body": { "displayName": "Body", "purpose": "Lists and prose." },
+      "code": { "displayName": "Code", "purpose": "Code cards." },
+      "code-dense": { "displayName": "Code dense", "purpose": "Long code that must stay whole." },
+      "label": { "displayName": "Label", "purpose": "Running head, pills, table headers, chart labels." }
+    },
+    "shadows": [{ "name": "ambient", "value": "0 20px 60px rgba(0, 0, 0, 0.35)", "purpose": "Code cards and figure shots." }],
+    "motion": [{ "name": "slide", "value": "reveal.js slide transition; data-transition=\"none\" between code steps", "purpose": "Keep code still while the highlight moves." }],
+    "breakpoints": [{ "name": "canvas", "value": "1920x1080" }]
+  },
+  "components": [
+    {
+      "name": "Code card",
+      "kind": "card",
+      "refersTo": "code-card",
+      "description": "Editor-style card holding the slide's code with one highlighted range.",
+      "html": "<div class=\"ds-code-card\"><div class=\"ds-code-bar\">HeaderParser.cs</div><pre class=\"ds-code\"><span class=\"ds-kw\">static int</span> ParsePort(ReadOnlySpan&lt;<span class=\"ds-kw\">byte</span>&gt; header)\n<span class=\"ds-hl\">    <span class=\"ds-kw\">var</span> value = header[(colon + <span class=\"ds-num\">1</span>)..];</span></pre></div>",
+      "css": ".ds-code-card { background: #0f1d2c; border-radius: 20px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.35); color: #e8eef4; font-family: 'JetBrains Mono', monospace; } .ds-code-bar { height: 32px; display: flex; align-items: center; padding-left: 64px; background: radial-gradient(circle at 18px 16px, #ff5f57 5px, transparent 6px), radial-gradient(circle at 34px 16px, #febc2e 5px, transparent 6px), radial-gradient(circle at 50px 16px, #28c840 5px, transparent 6px), #1b3047; color: #9fb6cc; font-size: 12px; } .ds-code { margin: 0; padding: 14px 20px; font-size: 16px; line-height: 1.45; white-space: pre; } .ds-kw { color: #8ab4ff; } .ds-num { color: #d9a2ff; } .ds-hl { display: block; background: #22405f; margin: 0 -20px; padding: 0 20px; }"
+    },
+    {
+      "name": "Pill",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "Mono tag for tools, versions and pending evidence.",
+      "html": "<span class=\"ds-pill\">.NET 10</span> <span class=\"ds-pill ds-pending\">PR link pending</span> <span class=\"ds-pill ds-demo\">live demo · 4 min</span>",
+      "css": ".ds-pill { display: inline-block; padding: 2px 10px; border: 2px solid #2b4a6a; border-radius: 999px; font: 500 12px 'JetBrains Mono', monospace; color: #9fb6cc; } .ds-pending { border-style: dashed; border-color: #7f98b2; } .ds-demo { background: #ffa94d; border-color: #ffa94d; color: #0f1d2c; font-weight: 700; }"
+    },
+    {
+      "name": "Benchmark table",
+      "kind": "custom",
+      "refersTo": "bench-best-row",
+      "description": "BenchmarkDotNet results with a tagged baseline and a marked best row.",
+      "html": "<table class=\"ds-bench\"><tr><th>Method</th><th>Mean</th><th>Allocated</th></tr><tr><td>Before <span class=\"ds-tag\">baseline</span></td><td>23.054 ms</td><td>76,800,012 B</td></tr><tr class=\"ds-best\"><td>After</td><td>5.192 ms</td><td class=\"ds-key\">3 B</td></tr></table>",
+      "css": ".ds-bench { border-collapse: collapse; color: #e8eef4; font: 16px 'Inter', sans-serif; background: #16283b; } .ds-bench th { font: 700 11px 'JetBrains Mono', monospace; color: #9fb6cc; text-align: left; border-bottom: 2px solid #3c6d9d; padding: 8px 12px; } .ds-bench td { padding: 8px 12px; border-bottom: 1px solid #243b54; font-variant-numeric: tabular-nums; } .ds-tag { border: 1px solid #7f98b2; border-radius: 4px; padding: 0 6px; font: 10px 'JetBrains Mono', monospace; color: #9fb6cc; } .ds-best td { background: #373a3e; font-weight: 700; } .ds-key { color: #ffa94d; }"
+    },
+    {
+      "name": "Chapter progress",
+      "kind": "nav",
+      "refersTo": "chapter-slide",
+      "description": "Signature-blue chapter marker with a segmented progress track.",
+      "html": "<div class=\"ds-chapter\"><div class=\"ds-chapter-title\">Span and direct memory access</div><div class=\"ds-track\"><span class=\"ds-done\"></span><span class=\"ds-current\"></span><span></span><span></span><span></span></div></div>",
+      "css": ".ds-chapter { background: #3c6d9d; color: #fff; padding: 24px; font-family: 'Bricolage Grotesque', sans-serif; } .ds-chapter-title { font-size: 32px; font-weight: 800; letter-spacing: -0.035em; margin-bottom: 20px; } .ds-track { display: flex; gap: 5px; width: 260px; } .ds-track span { flex: 1; height: 7px; border: 1px solid #c5d6e8; border-radius: 2px; } .ds-track .ds-done { background: #c5d6e8; } .ds-track .ds-current { background: #fff; border-color: #fff; height: 11px; margin-top: -2px; }"
+    },
+    {
+      "name": "Route",
+      "kind": "nav",
+      "refersTo": "chapter-slide",
+      "description": "Chapters as stops on a dotted line for agenda and recap.",
+      "html": "<div class=\"ds-route\"><div class=\"ds-stop ds-done\"><b>1</b>Pooling</div><div class=\"ds-stop ds-current\"><b>2</b>Span</div><div class=\"ds-stop\"><b>3</b>Compile time</div></div>",
+      "css": ".ds-route { display: flex; gap: 40px; background: #16283b; color: #e8eef4; padding: 20px; font: 600 14px 'Inter', sans-serif; } .ds-stop { display: grid; justify-items: center; gap: 8px; } .ds-stop b { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 2px solid #8fb8e0; font: 14px 'JetBrains Mono', monospace; } .ds-done b { background: #3c6d9d; border-color: #3c6d9d; } .ds-current b { background: #ffa94d; border-color: #ffa94d; color: #0f1d2c; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Workbench",
+    "overview": "A clean, conventional dark conference deck where the code card is the hero and everything else steps back. Content slides sit on a deep navy that stays comfortable in a dark room; the signature blue fills only the title, chapter and statement slides, so the brighter field marks a new chapter and gives the eyes a break between dense code.\n\nWayfinding is always present but quiet: a mono running head with the slide counter and a breadcrumb, chapter slides with a numbered progress track, and a route of stops for agenda and recap. Orange is spent once per slide on the thing to look at.\n\nRejected: neon-on-black glow, IDE or terminal costumes beyond the code card's window bar, bright white canvases, decorative gradients.",
+    "keyCharacteristics": [
+      "Code at 40px (30px dense) on an editor-style card with one highlighted range",
+      "Bricolage Grotesque headings, Inter body, JetBrains Mono for code, numbers and labels",
+      "Signature blue for chapter structure, orange for a single point of attention",
+      "Running head breadcrumb and chapter progress generated from the slide markup"
+    ],
+    "rules": [
+      { "name": "The One Orange Rule", "body": "A slide has one orange focus: a title phrase, the key result, or a figure's callouts. Orange is never a syntax colour.", "section": "colors" },
+      { "name": "The Blue Means Chapter Rule", "body": "A full signature-blue background only appears on title, chapter and statement slides.", "section": "colors" }
+    ],
+    "dos": [
+      "Do keep one highlighted range per code slide and duplicate the slide (with `data-transition=\"none\"`) to step through ranges, so the PDF keeps every step.",
+      "Do mark missing measurements or PR links with a `.pill.pending`, never with invented values.",
+      "Do keep code at 40px; use `.dense` (30px) only for code that must stay whole.",
+      "Do encode before/after and baseline with marks (outline, −/+, `baseline` tag), not colour alone."
+    ],
+    "donts": [
+      "Don't put a label or kicker above a slide title; wayfinding lives in the running head.",
+      "Don't combine an orange title phrase with another orange focus on the same slide, or use orange as a token colour in code.",
+      "Don't fill content slides with the signature blue."
+    ]
+  }
+}

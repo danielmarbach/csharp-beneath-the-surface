@@ -1,8 +1,7 @@
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
+import '@fontsource-variable/bricolage-grotesque';
 import 'reveal.js/reveal.css';
-import 'reveal.js/theme/white.css';
-import 'reveal.js/plugin/highlight/monokai.css';
 import './theme.css';
 
 import Reveal from 'reveal.js';
@@ -10,6 +9,10 @@ import Highlight from 'reveal.js/plugin/highlight';
 import Markdown from 'reveal.js/plugin/markdown';
 import Notes from 'reveal.js/plugin/notes';
 import Zoom from 'reveal.js/plugin/zoom';
+
+import { decorateSlides } from './decorate.js';
+
+decorateSlides(document.querySelector('.reveal .slides'));
 
 // decktape looks for a global Reveal to drive the PDF export.
 window.Reveal = Reveal;
@@ -33,7 +36,7 @@ Reveal.initialize({
   navigationMode: 'linear',
 
   transition: 'slide',
-  backgroundTransition: 'slide',
+  backgroundTransition: 'fade',
 
   highlight: { escapeHTML: false },
 

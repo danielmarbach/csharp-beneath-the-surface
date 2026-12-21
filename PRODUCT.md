@@ -41,7 +41,11 @@ Techniques are drawn from real production libraries the speaker works on or cont
 
 ## Brand Commitments
 
-Personal branding of Daniel Marbach. No employer, conference, or sponsor branding is required.
+Personal branding of Daniel Marbach: name plus Bluesky (@daniel.openplace.net), GitHub (danielmarbach) and LinkedIn. No headshot, logo or website. No employer, conference, or sponsor branding is required.
+
+- Signature blue `#3C6D9D` is binding: it fills title, chapter and statement slides; content slides sit on a deep navy of the same hue.
+- Orange is the single point of attention on a slide, never decoration or a syntax colour.
+- Standing preference: a clean, conventional dark conference deck (editor-style code cards, running head with slide counter and breadcrumb, chapter slides with progress). Craft bar: the "Who is watching the watchers" deck (CloudBrew 2026) for polish and wayfinding, not for its imagery or identity.
 
 ## Evidence on Hand
 
