@@ -40,8 +40,19 @@ Across every example in this talk, the guiding question is the same:
 
 **Part A — Fixed local scratch (`CombGuid`):**
 - **PR:** [Particular/NServiceBus#6236](https://github.com/Particular/NServiceBus/pull/6236)
-- **Problem:** Generating a SQL-Server-ordered sequential GUID allocated three temporary byte arrays (`Guid.ToByteArray()` + two `BitConverter.GetBytes()` arrays reversed in place) — 104 B per ID.
-- **What we knew:** The scratch space is always 16 bytes and never escapes the method.
+- **Why CombGuid?** Workers can generate saga IDs independently. [NServiceBus](https://github.com/Particular/NServiceBus/blob/master/src/NServiceBus.Core/IdGeneration/CombGuid.cs#L9-L13) credits [NHibernate’s GuidCombGenerator](https://github.com/nhibernate/nhibernate-core/blob/4.0.4.GA/src/NHibernate/Id/GuidCombGenerator.cs), which credits Jimmy Nilsson’s COMB strategy. CombGuid keeps random bytes and puts a timestamp where SQL Server gives it sorting priority. Recent inserts tend to cluster, but IDs within a time bucket need not sort in creation order.
+- **Does that make the index faster?** Random inserts can spread concurrent writers across pages and use available space without splitting a page. Concentrating inserts can improve locality but create a hot spot. Test your insert concurrency, row growth, page density and maintenance strategy. The benchmark below measures ID generation only.
+- **Further listening:** Jeff Moden, [“Black Arts” Index Maintenance #1 – GUIDs v.s. Fragmentation](https://www.youtube.com/watch?v=jx-FuNp4fOA). Jump to [47:33 for concurrent writers](https://www.youtube.com/watch?v=jx-FuNp4fOA&t=2853s), [50:00 for free space and page splits](https://www.youtube.com/watch?v=jx-FuNp4fOA&t=3000s) or [2:12:42 for choosing a clustered index](https://www.youtube.com/watch?v=jx-FuNp4fOA&t=7962s). He discusses SQL Server indexing tradeoffs, not a benchmark of NServiceBus CombGuid.
+- **Problem:** The original implementation allocated three temporary byte arrays (`Guid.ToByteArray()` + two `BitConverter.GetBytes()` arrays reversed in place) — 104 B per ID.
+- **What we knew:** The GUID needs 16 bytes of scratch space that never escape the method.
+- **Worked example:** At `2027-03-11 09:00:00 UTC`, the day count since 1900-01-01 is 46,455 (`00 00 B5 77`). Keep the low two bytes. Truncating `32,400,000 / 3.333333` gives 9,720,000 (`00 94 50 C0`). Both implementations replace the final six bytes identically:
+
+```text
+Input      b9d0183c-9cc1-4eae-96b4-f058410ea2a2
+Original   b9d0183c-9cc1-4eae-96b4-b577009450c0
+Optimized  b9d0183c-9cc1-4eae-96b4-b577009450c0
+```
+
 - **Fix:** Multi-target directly instead of hiding behind `.NET Standard`, allocate scratch space on the stack, write big-endian bytes with `BinaryPrimitives`, and preserve the exact trailing-byte layout SQL Server sorts on:
 
 ```csharp

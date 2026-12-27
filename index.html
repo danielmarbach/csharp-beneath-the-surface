@@ -67,8 +67,8 @@
         </section>
 
         <section data-time="05–12" data-extended="05–12" class="chapter-slide" data-short="Scratch space">
-          <h2>Where did the other arrays come from?</h2>
-          <aside class="notes">Suppose every order starts a saga, a piece of persistent workflow state. We need an ID for it. Show the original NServiceBus CombGuid code and count the arrays as they appear. Only the Guid leaves the method.</aside>
+          <h2>Where will the next saga land?</h2>
+          <aside class="notes">Suppose every order starts a saga, a piece of persistent workflow state. We wanted to generate IDs independently, without asking SQL Server for the next number. So why not just use Guid.NewGuid()?</aside>
         </section>
 
         <section data-walk="allocations" data-crumb="CombGuid.cs" data-time="05–12" data-extended="05–12">
@@ -118,7 +118,7 @@ if (!MemoryMarshal.TryWrite(guidArray, ref newGuid))
           <aside class="notes">“It's easy to look at this in a modern IDE and wonder why we didn't use spans. What could you write when you still had to support .NET Framework behind a common .NET Standard surface?”<br>The old code could ask a Guid for an array. What we wanted was to hand it somewhere to write. Moving from .NET Standard to multi-targeting runtimes directly let us use newer APIs where they existed. In 2022 we targeted .NET Framework 4.7.2 and .NET Core 3.1 side by side.<br>Framework uses MemoryMarshal; modern .NET calls Guid.TryWriteBytes. Both improve. Follow one other temporary — the day count on a little-endian machine:</aside>
         </section>
 
-        <section data-crumb="CombGuid.cs" data-time="05–12" data-extended="05–12">
+        <section data-walk="dayWrite" data-crumb="CombGuid.cs" data-time="05–12" data-extended="05–12">
           <h2>How the PR wrote the day bytes</h2>
           <div class="code-card wide dense" data-file="CombGuid.cs"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="2-3">Span&lt;byte&gt; daysArray = stackalloc byte[sizeof(int)];
 BinaryPrimitives.WriteInt32BigEndian(daysArray, days.Days);

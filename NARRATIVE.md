@@ -50,9 +50,23 @@ Frame the two acts cleanly on screen:
 
 Start with 16 bytes that never leave a method.
 
-## 05–12 · Where did the other arrays come from? (and when to stop pooling)
+## 05–12 · Where will the next saga land? (and when to stop pooling)
 
-Suppose every order starts a saga, a piece of persistent workflow state. We need an ID for it. Show the original NServiceBus `CombGuid` code and count the arrays as they appear. Only the `Guid` leaves the method.
+Suppose every order starts a saga, a piece of persistent workflow state. We wanted to generate IDs independently, without asking SQL Server for the next number. So why not just use Guid.NewGuid()?
+
+Show three successive inserts landing on different leaf pages of a SQL Server index ordered by saga ID. Keep the pages fixed and replay the inserts with CombGuid. SQL Server gives the trailing timestamp bytes priority, so recent inserts tend to cluster. IDs generated in the same time bucket need not sort in creation order.
+
+**Spend 45–60 seconds on the assumption behind the code.** Show [NHibernate’s comment](https://github.com/nhibernate/nhibernate-core/blob/4.0.4.GA/src/NHibernate/Id/GuidCombGenerator.cs) beside the lineage: Jimmy Nilsson’s COMB strategy → NHibernate → [NServiceBus](https://github.com/Particular/NServiceBus/blob/master/src/NServiceBus.Core/IdGeneration/CombGuid.cs#L9-L13).
+
+“We wanted to generate IDs ourselves and have recent inserts land close together. We borrowed the implementation from NHibernate. We even copied the documentation. See the words *designed to*? That was the goal.”
+
+Replay the leaf pages with three concurrent writers. “Which picture would you prefer with hundreds of writers? Random inserts can use free space on different pages. Now look at those three writers trying to get at the same page.”
+
+“[Jeff Moden](https://www.youtube.com/watch?v=jx-FuNp4fOA&t=2853s) spends a couple of hours challenging the conventional wisdom about GUIDs and fragmentation. I’ll spare you the two hours. Does this key help our index? We’d have to measure our database workload. What does it cost to generate? That one we can answer today.”
+
+Show the entire original `CombGuid` method body without highlights. Let the audience read it before changing the title.
+
+“It worked. Years later we came back with a different question. If all we return is one Guid, how many arrays do we allocate along the way?”
 
 ```csharp
 var guidArray = Guid.NewGuid().ToByteArray();
@@ -76,6 +90,13 @@ Three temporary arrays per ID. At 10,000 IDs/s that is 30,000 arrays every secon
 “It's easy to look at this in a modern IDE and wonder why we didn't use spans. What could you write when you still had to support .NET Framework behind a common .NET Standard surface?”
 
 The old code could ask a `Guid` for an array. What we wanted was to hand it somewhere to write. Moving from .NET Standard to multi-targeting runtimes directly let us use newer APIs where they existed. In [2022](https://github.com/Particular/NServiceBus/pull/6236) we targeted .NET Framework 4.7.2 and .NET Core 3.1 side by side.
+
+Freeze one call to `Guid.NewGuid()`: `b9d0183c-9cc1-4eae-96b4-f058410ea2a2`. Set the clock to **2027-03-11 09:00:00 UTC**. Keep the GUID stationary while the final group changes:
+
+- 46,455 days since 1900-01-01 → `B5 77` at offsets 10–11.
+- 32,400,000 ms since midnight ÷ 3.333333, truncated → 9,720,000 → `00 94 50 C0` at offsets 12–15.
+
+Follow the final six bytes down three different GUIDs generated one second apart. SQL Server compares those bytes first. Come back to this exact input after the rewrite.
 
 Before touching the write, compare three ways to get scratch space. Same consumer, different ownership obligations:
 
@@ -123,7 +144,7 @@ BinaryPrimitives.WriteInt32BigEndian(daysArray, days.Days);
 daysArray.Slice(daysArray.Length - 2).CopyTo(guidArray.Slice(10, 2));
 ```
 
-The day bytes still land at offsets 10 and 11 because SQL Server weights the trailing bytes of a GUID when sorting. Same input GUID and timestamp, identical output bytes. ULID or `Guid.CreateVersion7()` (.NET 9) are great for a greenfield ID scheme, not drop-in promises to preserve existing SQL Server sort order.
+The day bytes still land at offsets 10 and 11 because SQL Server weights the trailing bytes of a GUID when sorting. Show `00 00 B5 77` beneath the write, then copy `B5 77` into the GUID. Reveal both implementations’ output for the frozen inputs: `b9d0183c-9cc1-4eae-96b4-b577009450c0`. “Same 16 bytes. Three fewer allocations.” ULID or `Guid.CreateVersion7()` (.NET 9) are great for a greenfield ID scheme, not drop-in promises to preserve existing SQL Server sort order.
 
 **Reveal the [CombGuid benchmark](https://github.com/Particular/NServiceBus/pull/6236).** On .NET 6 mean time dropped from **129.5 to 103.6 ns**; on .NET Framework 4.8 from **227.6 to 177.6 ns**. Both went from **104 B to zero measured allocation** per call (benchmark runtimes, distinct from the multi-targeted TFMs above).
 

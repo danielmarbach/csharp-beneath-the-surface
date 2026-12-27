@@ -1,4 +1,5 @@
 import { accent, blue, white, muted, text, box, line, diagram, strip, sequence, code, frame } from './walkthrough.js';
+import { dayWrite, workedGuid } from './comb-guid.js';
 
 function orderMap(focus) {
   const stages = ['Receive body', 'Dispatch', 'Saga ID', 'Delayed send'];
@@ -15,14 +16,33 @@ function orderMap(focus) {
 
 export const orderStep = (focus, title, note) => frame(title, orderMap(focus), note);
 
-function guidBytes() {
-  return diagram('SQL-ordered GUID: 10 original bytes, two day bytes and four time bytes',
-    sequence(16, i => {
-      const x = 26 + i * 100;
-      const color = i < 10 ? blue : i < 12 ? accent : white;
-      return text(x + 43, 155, i, muted, 30, 'middle') + box(x, 193, 86, 102, color, i < 10 ? blue : 'none');
-    }) + text(519, 380, 'Original GUID', white, 42, 'middle') + text(1119, 380, 'Days', accent, 42, 'middle') +
-    text(1419, 380, 'Time of day', white, 42, 'middle'));
+function indexPages(ordered) {
+  const inserts = ordered ? [5, 5, 5] : [3, 0, 4];
+  return diagram('Three successive inserts into a saga ID index, ' +
+    (ordered ? 'clustered on a recent page' : 'scattered across three pages'),
+    text(20, 65, 'SQL Server · index ordered by saga ID', muted, 34) +
+    sequence(6, page => {
+      const x = 20 + page * 270;
+      return box(x, 130, 235, 250, inserts.includes(page) ? accent : blue) +
+        sequence(3, row => box(x + 20, 155 + row * 43, 195, 23, blue, blue)) +
+        inserts.map((target, i) => target === page
+          ? text(x + 47 + (ordered ? i * 70 : 70), 343, i + 1, accent, 50, 'middle')
+          : '').join('');
+    }) + text(20, 455, 'Leaf pages in key order →', muted, 34) +
+    text(20, 550, '1, 2, 3', accent, 38) + text(220, 550, 'Three new sagas in arrival order', white, 38));
+}
+
+function concurrentWriters() {
+  const row = (y, label, targets) => text(10, y + 162, label, white, 37) +
+    sequence(6, i => box(350 + 215 * i, y + 105, 190, 86, targets.includes(i) ? accent : blue)) +
+    targets.map((page, writer) => {
+      const x = 445 + 430 * writer;
+      const end = 445 + 215 * page + (page === 5 ? 55 * (writer - 1) : 0);
+      return text(x, y + 34, `Writer ${'ABC'[writer]}`, muted, 32, 'middle') +
+        line(x, y + 48, end, y + 105, white) + text(end, y + 162, 'ABC'[writer], accent, 34, 'middle');
+    }).join('');
+  return diagram('Three writers can spread across different leaf pages or compete for one recent page.',
+    row(25, 'Random GUIDs', [0, 2, 4]) + row(310, 'CombGuid', [5, 5, 5]));
 }
 
 const optimized = `var guid = Guid.NewGuid();
@@ -73,19 +93,39 @@ export const hotPath = {
   },
   allocations(original, source) {
     const view = lines => code(source, lines, 'CombGuid.cs', true);
-    return [orderStep(2, 'This order starts a saga', 'A saga is persistent workflow state. It needs an ID that sorts correctly in SQL Server.'),
-      frame('Count the temporary arrays', view(''), 'Read the original implementation before counting. Give the room a moment.'),
+    return [orderStep(2, 'This order starts a saga', 'Each worker should be able to generate an ID without a database round trip.'),
+      frame('Where do random GUIDs land?', indexPages(false),
+        'Follow three inserts in arrival order. An insert into an already full page can force a page split.',
+        'Random keys can send consecutive inserts to unrelated pages.'),
+      frame('Keep the randomness, add a timestamp', indexPages(true),
+        'CombGuid puts time in the bytes SQL Server sorts first. This illustrates locality, not a guarantee of one page or strict ordering.',
+        'CombGuid tends to group recent inserts. Within a time bucket, the random bytes decide the order.'),
+      frame('We copied the documentation, too', `<figure class="quote">
+        <blockquote>The comb algorithm is designed to make the use of GUIDs as Primary Keys, Foreign Keys, and Indexes nearly as efficient as ints.</blockquote>
+        <figcaption><a href="https://github.com/nhibernate/nhibernate-core/blob/4.0.4.GA/src/NHibernate/Id/GuidCombGenerator.cs">NHibernate · GuidCombGenerator</a>
+        <span class="site">Jimmy Nilsson’s COMB strategy → NHibernate → <a href="https://github.com/Particular/NServiceBus/blob/master/src/NServiceBus.Core/IdGeneration/CombGuid.cs#L9-L13">NServiceBus</a></span></figcaption>
+      </figure>`, 'We borrowed NHibernate’s implementation and its explanation. Notice the words “designed to”. This was the goal, not a result we measured.'),
+      frame('What if everyone writes at once?', concurrentWriters(),
+        'Which pattern would you prefer with hundreds of writers? Random inserts can use free space on different pages. Clustering can concentrate contention. Jeff Moden challenges the blanket rule, not this specific implementation.',
+        '<a href="https://www.youtube.com/watch?v=jx-FuNp4fOA&amp;t=2853s">Jeff Moden · GUIDs vs. Fragmentation</a> · Better locality can mean more writers competing for one page.'),
+      frame('Two different performance questions', diagram('Index choice needs a database workload. Generation cost needs a C# benchmark.',
+        text(20, 90, 'Does this key help our index?', white, 63) + text(20, 163, 'Measure the database workload.', muted, 40) +
+        line(20, 262, 1610, 262, blue) + text(20, 385, 'What does it cost to generate?', accent, 63) +
+        text(20, 458, 'Measure the C# method.', white, 40)),
+        'I’m not settling a SQL Server indexing debate in a C# talk. We’re going to answer the second question, keeping the bytes identical.'),
+      frame('The implementation we inherited', view(''), 'Give the room a moment to read the original method before asking about allocations.'),
+      frame('Count the temporary arrays', view(''), '“It worked. Years later we came back with a different question. If all we return is one Guid, how many arrays do we allocate along the way?”'),
       frame('One array for the GUID', view('1'), 'ToByteArray gives the caller a fresh array.'),
       frame('Two more for the timestamp', view('5-7'), original.note, original.caption),
       frame('Where do those bytes end up?', view('8-11'), 'Follow the final two bytes of days and four bytes of time.'),
-      frame('Only six bytes change', guidBytes(), 'We have to preserve these offsets and byte order.', 'SQL Server gives the trailing bytes particular weight when sorting GUIDs.')];
+      ...workedGuid()];
   },
+  dayWrite,
   guid(original) {
     const view = lines => code(optimized, lines, 'CombGuid · modern .NET, simplified', true);
     return [frame('Give the GUID somewhere to write', view('5-6'), 'A GUID always fits in the 16-byte span. No temporary array needed.'),
       frame('Write the low bytes in place', view('7-8'), 'Write the low 16 bits of the day count and the low 32 bits of the time directly in big-endian order.'),
       frame('The complete write', view(''), 'Compare with the original: no GetBytes, Reverse or Array.Copy.'),
-      frame('Same input, same 16 bytes', guidBytes(), 'The layout is the contract. Now deal with the older target.'),
       { ...original, title: 'What about .NET Framework?' }];
   },
   pool(original) {
