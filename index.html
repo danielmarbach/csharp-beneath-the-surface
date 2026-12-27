@@ -174,7 +174,7 @@ ArrayPool&lt;char&gt;.Shared.Return(oldBuffer, clearArray: true);</code></pre></
 
         <section data-time="12–18" data-extended="12–19" class="chapter-slide" data-short="Routing keys">
           <h2>One string, two answers</h2>
-          <aside class="notes">Stick to one example all the way through: delay a message by 13 seconds. Draw 8 + 4 + 1, then the low four levels of the routing key: …1.1.0.1.orders. We also need the level to start at: 3. That's all the RabbitMQ delayed-delivery topology the room needs.</aside>
+          <aside class="notes">“In 2017, we wanted to send a message to orders and have the broker hold it for 13 seconds, even if our process stopped. RabbitMQ had TTLs and dead-lettering, but no built-in way for the producer to schedule delivery on the destination queue. So we built delayed delivery out of the pieces we had.”</aside>
         </section>
 
         <section data-walk="routing" data-crumb="RabbitMQ" data-time="12–18" data-extended="12–19">
@@ -183,7 +183,7 @@ ArrayPool&lt;char&gt;.Shared.Return(oldBuffer, clearArray: true);</code></pre></
             <text x="285" y="95" font-size="38" fill="#9fb6cc" text-anchor="middle">8s</text><rect x="190" y="145" width="190" height="140" stroke="#e8eef4" fill="none" stroke-width="4" rx="8"/><text x="285" y="245" font-size="78" fill="#e8eef4" text-anchor="middle">1</text><text x="285" y="350" font-size="30" fill="#e8eef4" text-anchor="middle">Level 3</text><text x="520" y="95" font-size="38" fill="#9fb6cc" text-anchor="middle">4s</text><rect x="425" y="145" width="190" height="140" stroke="#e8eef4" fill="none" stroke-width="4" rx="8"/><text x="520" y="245" font-size="78" fill="#e8eef4" text-anchor="middle">1</text><text x="520" y="350" font-size="30" fill="#e8eef4" text-anchor="middle">Level 2</text><text x="755" y="95" font-size="38" fill="#9fb6cc" text-anchor="middle">2s</text><rect x="660" y="145" width="190" height="140" stroke="#e8eef4" fill="none" stroke-width="4" rx="8"/><text x="755" y="245" font-size="78" fill="#e8eef4" text-anchor="middle">0</text><text x="755" y="350" font-size="30" fill="#e8eef4" text-anchor="middle">Level 1</text><text x="990" y="95" font-size="38" fill="#9fb6cc" text-anchor="middle">1s</text><rect x="895" y="145" width="190" height="140" stroke="#e8eef4" fill="none" stroke-width="4" rx="8"/><text x="990" y="245" font-size="78" fill="#e8eef4" text-anchor="middle">1</text><text x="990" y="350" font-size="30" fill="#e8eef4" text-anchor="middle">Level 0</text><text x="190" y="490" font-size="50" fill="#e8eef4" text-anchor="start">…1.1.0.1.orders</text><text x="1150" y="236" font-size="50" fill="#9fb6cc" text-anchor="start">Start: ?</text>
           </svg>
           <div class="source">The routing key carries the delay bits and the destination. Which level do we enter?</div>
-          <aside class="notes">Stick to one example all the way through: delay a message by 13 seconds. Draw 8 + 4 + 1, then the low four levels of the routing key: …1.1.0.1.orders. We also need the level to start at: 3. That's all the RabbitMQ delayed-delivery topology the room needs.<br>Put both outputs above the code and cover the starting level for now. Here is the string builder before RabbitMQ transport #1411:</aside>
+          <aside class="notes">Zoom in on the final four bits. Read 13 as 8 + 4 + 1. Which exchange can we start at without visiting the other 24?</aside>
         </section>
 
         <section data-crumb="Routing key" data-time="12–18" data-extended="12–19">
@@ -217,29 +217,29 @@ return string.Create(length, (delayInSeconds, address), static (span, state) =&g
           <aside class="notes">Every level adds two characters and we already know address.Length. On modern .NET, string.Create hands us a writable Span&lt;char&gt; directly over the final string while it is being constructed. Watch the BitArray and StringBuilder disappear:<br>Now uncover the second output. “While we're writing the string, we'll spot the first set bit anyway. We might as well remember which level that was. How hard can that be?”</aside>
         </section>
 
-        <section data-walk="pointer" data-crumb="Routing key" data-time="12–18" data-extended="12–19">
-          <h2>Can we return the level too?</h2>
-          <div class="code-card wide dense" data-file="Routing key"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="1-3">fixed (int* pinnedStartingDelayLevel = &amp;startingDelayLevel)
+        <section data-walk="pointer" data-crumb="CalculateRoutingKey" data-time="12–18" data-extended="12–19">
+          <h2>The caller gives us an out parameter</h2>
+          <div class="code-card wide dense" data-file="CalculateRoutingKey"><pre><code class="language-csharp" data-trim data-noescape>startingDelayLevel = 0;
+fixed (int* pinnedStartingDelayLevel = &amp;startingDelayLevel)
 {
     var startingDelayLevelPtr = (nint)pinnedStartingDelayLevel;
     return string.Create(length,
         (delayInSeconds, address, startingDelayLevelPtr), Action);
+    // static local function Action below
 }</code></pre></div>
-          <div class="source">The static callback returns void. We passed it an address instead.</div>
-          <aside class="notes">The callback returns void, and a static lambda can't capture the method's out parameter (capturing a local would bring back a closure allocation). Here is what we actually merged:<br>Inside the static callback, we tracked the first set bit in a local and wrote it back through the pinned address after copying address:</aside>
+          <aside class="notes">The out parameter refers to storage supplied by the caller. We initialize it to zero. Action cannot capture it. What can we give Action instead? Follow the address into the state tuple.</aside>
         </section>
 
-        <section data-walk="callback" data-crumb="Inside the callback" data-time="12–18" data-extended="12–19">
-          <h2>Write through the pinned address</h2>
-          <div class="code-card wide dense" data-file="Inside the callback"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="7">var flag = bitVector[mask &lt;&lt; level];
-if (startingDelayLevel == 0 &amp;&amp; flag)
+        <section data-walk="callback" data-crumb="Static local function" data-time="12–18" data-extended="12–19">
+          <h2>Same name. Two different variables.</h2>
+          <div class="code-card wide dense" data-file="Static local function"><pre><code class="language-csharp" data-trim data-noescape>static void Action(Span&lt;char&gt; span, (int, string, nint) state)
 {
-    startingDelayLevel = level;
-}
-// ...after copying address:
-Unsafe.Write(startingDelayLevelPtr.ToPointer(), startingDelayLevel);</code></pre></div>
-          <div class="source">This relies on the callback finishing before the fixed block ends.</div>
-          <aside class="notes">That only works because string.Create executes synchronously before the fixed block exits. Every future maintainer now has to verify why smuggling a pointer through an nint is safe here.</aside>
+    var (delayInSeconds, address, startingDelayLevelPtr) = state;
+    var startingDelayLevel = 0;
+    startingDelayLevel = level; // first set bit in the loop (excerpt)
+    Unsafe.Write(startingDelayLevelPtr.ToPointer(), startingDelayLevel);
+}</code></pre></div>
+          <aside class="notes">Action declares its own startingDelayLevel. It has the same name as the caller’s out parameter, but it occupies different storage.</aside>
         </section>
 
         <section data-crumb="RabbitMQ" data-time="12–18" data-extended="12–19">
@@ -284,7 +284,29 @@ startingDelayLevel = BitOperations.Log2((uint)delayInSeconds);</code></pre></div
         <section data-crumb="Frequency" data-time="12–18" data-extended="12–19" class="result-slide">
           <div class="result">64 KB/s</div>
           <div class="what">If <strong>one order in a hundred</strong> is delayed at 10,000 orders/s, we save 640 B × 100 routing keys/s.</div>
-          <aside class="notes">“Suppose we delay one order in a hundred. At 10,000 orders a second, how often do we build that key? A hundred times. Saving 640 bytes each time buys us 64 KB/s.”<br>Bridge → ContextBag: “Now let's look at something we create several times for *every* order.”</aside>
+          <aside class="notes">“Suppose we delay one order in a hundred. At 10,000 orders a second, how often do we build that key? A hundred times. Saving 640 bytes each time buys us 64 KB/s.”</aside>
+        </section>
+
+        <section data-crumb="RabbitMQ 4.4" data-time="12–18" data-extended="12–19">
+          <h2>Would we build this today?</h2>
+          <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="The NServiceBus topology delays before final routing. RabbitMQ 4.4 can route immediately and delay availability in the destination quorum queue.">
+            <g font-size="36" fill="#9fb6cc">
+              <text x="20" y="55">NServiceBus transport · 2017</text>
+              <text x="20" y="338">RabbitMQ 4.4 · producer sets a delivery time</text>
+            </g>
+            <g fill="none" stroke-width="4">
+              <rect x="20" y="100" width="990" height="126" rx="8" stroke="#3c6d9d"/>
+              <rect x="1130" y="100" width="480" height="126" rx="8" stroke="#9fb6cc"/>
+              <rect x="20" y="383" width="480" height="126" rx="8" stroke="#9fb6cc"/>
+              <rect x="620" y="383" width="990" height="126" rx="8" stroke="#ffa94d"/>
+            </g>
+            <g font-size="39" fill="#e8eef4" text-anchor="middle">
+              <text x="515" y="177">Wait 8s → 4s → 1s</text><text x="1070" y="177">→</text><text x="1370" y="177">Route to orders</text>
+              <text x="260" y="460">Route to orders</text><text x="560" y="460">→</text><text x="1115" y="460" fill="#ffa94d">Wait in the destination quorum queue</text>
+            </g>
+          </svg>
+          <div class="source"><a href="https://www.rabbitmq.com/blog/2026/10/20/rabbitmq-4.4-release#delayed-messages">RabbitMQ 4.4 · Delayed messages</a> · Route immediately. Consumers get the message only when it’s due.</div>
+          <aside class="notes">The 4.4 broker feature lets a producer set x-opt-delivery-time, an absolute Unix timestamp in milliseconds. The quorum queue stores the message immediately. If that capability fits our constraints, we can skip the whole delay key. This is a broker capability, not a claim that upgrading changes the NServiceBus transport. Now let’s look at something we create several times for every order.</aside>
         </section>
 
         <section data-time="18–23" data-extended="19–25" class="chapter-slide" data-short="ContextBag">

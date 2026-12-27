@@ -113,6 +113,18 @@ ArrayPool<char>.Shared.Return(oldBuffer, clearArray: true);
 ### 2. Known-Length Immutable Strings & Deleting Clever Code (RabbitMQ Routing Keys)
 
 - **PRs:** [Particular/NServiceBus.RabbitMQ#1411](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1411) (optimization), [#1617](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1617) (bit-shift cleanup), [#1842](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1842) (pointer removal)
+[In 2017](https://github.com/Particular/NServiceBus.RabbitMQ/commit/0e284d01aa4d73ff3cbc5288503a1a9ff1479844), the NServiceBus RabbitMQ transport added a [broker-side delay topology](https://docs.particular.net/transports/rabbitmq/delayed-delivery.md) using ordinary RabbitMQ features. Each of 28 levels pairs a topic exchange with a queue whose message time-to-live (TTL) is 2ⁿ seconds. That covers up to 268,435,455 seconds (about 8.5 years) without a scheduling plugin.
+
+For 13 seconds, the **full key** has 24 leading zeroes, four low bits and the address:
+
+```text
+0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.1.orders
+```
+
+Publish to level 3, the highest set bit. Each exchange’s wildcard bindings match its own bit. A `1` sends the message to that level’s queue; on expiry RabbitMQ dead-letters it to the next exchange. A `0` bypasses the queue. The key stays intact: **8s → 4s → skip 2s → 1s**. The final delivery exchange uses the `orders` suffix to route the message.
+
+**Would you still need this key?** [RabbitMQ 4.4](https://www.rabbitmq.com/blog/2026/10/20/rabbitmq-4.4-release#delayed-messages) added producer-scheduled delivery for quorum queues. With `x-opt-delivery-time` (absolute Unix time in milliseconds), routing happens immediately and the destination queue holds the message until it’s due. Check transport support and routing requirements before replacing the older topology. A broker upgrade alone does not rewrite the sender.
+
 - **Problem:** Building a delayed-delivery routing key (e.g. `13s` → `…1.1.0.1.orders`) allocated a `BitArray` and a `StringBuilder`, and also needed an `out int startingDelayLevel` (`3`).
 - **What we knew:** Every level writes 2 chars (`'1'`/`'0'` + `'.'`), so the exact string length is `2 * (MaxLevel + 1) + address.Length`. `string.Create` lets us write directly into the final string's `Span<char>`:
 
@@ -135,7 +147,9 @@ return string.Create(length, (delayInSeconds, address), static (span, state) =>
 - **Measured result (`#1411`, delay `10`, `some-address`, .NET 8):**
   - **209.60 → 56.13 ns** (**3.7× faster**)
   - **800 B → 160 B** allocated (**5× less memory**)
-- **The mistake we undid:** Trying to compute `startingDelayLevel` *inside* the `static` `string.Create` callback forced pinning the `out` parameter with `fixed`, passing an `nint`, and calling `Unsafe.Write`. Yet `startingDelayLevel` never depended on the string at all — it is just the index of the highest set bit:
+- **Two variables, one name:** The [static local function in #1411](https://github.com/Particular/NServiceBus.RabbitMQ/blob/70943294/src/NServiceBus.Transport.RabbitMQ/DelayedDelivery/DelayInfrastructure.cs#L81-L125) declared its own `startingDelayLevel`. For 13 seconds, the local became **3** while the caller’s `out` variable was still **0**. The callback captured nothing and returned `void`. How could it change the caller’s variable?
+- **Follow the address:** The outer method passed the pinned address as an `nint` in the state tuple. `Unsafe.Write` wrote **3** to that address. The pointer stayed the same; the caller’s integer changed. This relied on `string.Create` invoking the callback synchronously inside `fixed`.
+- **The mistake we undid:** The starting level never depended on the string. It’s the index of the highest set bit:
 
 ```csharp
 if (delayInSeconds < 0)

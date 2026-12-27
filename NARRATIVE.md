@@ -180,7 +180,17 @@ Put the three-tier rule on screen: **tiny local scratch → `stackalloc`; bounde
 
 ## 12–18 · One string, two answers
 
-Stick to one example all the way through: delay a message by **13 seconds**. Draw `8 + 4 + 1`, then the low four levels of the routing key: `…1.1.0.1.orders`. We also need the level to start at: **3**. That's all the RabbitMQ delayed-delivery topology the room needs.
+[In 2017](https://github.com/Particular/NServiceBus.RabbitMQ/commit/0e284d01aa4d73ff3cbc5288503a1a9ff1479844), we wanted the broker to hold a message for **13 seconds**, even if the sending process stopped. RabbitMQ gave us topic exchanges, queue TTLs and dead-lettering, but no built-in producer scheduling on the destination queue. For years, this was how we handled delayed delivery in the NServiceBus RabbitMQ transport without a plugin.
+
+Show the whole key before abbreviating it. The [broker topology](https://docs.particular.net/transports/rabbitmq/delayed-delivery.md) has 28 delay levels (27 through 0) and a final delivery exchange. One bit and one dot per level means **56 characters before the address**.
+
+```text
+0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.1.orders
+```
+
+Follow the same message on four clicks. Each exchange’s bindings inspect one position in the unchanged routing key. Start at the first `1`, level **3**, skipping 24 leading zeroes. A `1` routes to that level’s queue. Its message TTL expires and RabbitMQ dead-letters the message to the next exchange. A `0` routes straight to the next exchange. Trace **8s → 4s → skip 2s → 1s**, then the delivery exchange matches `orders`. These are configured waits, not an exact delivery guarantee.
+
+“Now you know why we need two answers. What key do we publish with, and which exchange do we publish to?”
 
 Put both outputs above the code and cover the starting level for now. Here is the string builder before [RabbitMQ transport #1411](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1411):
 
@@ -215,28 +225,34 @@ return string.Create(length, (delayInSeconds, address), static (span, state) =>
 
 Now uncover the second output. “While we're writing the string, we'll spot the first set bit anyway. We might as well remember which level that was. How hard can that be?”
 
-The callback returns `void`, and a `static` lambda can't capture the method's `out` parameter (capturing a local would bring back a closure allocation). Here is what we actually merged:
+The original implementation used a **static local function**. It returns `void` and cannot capture the outer `out` parameter. Show the caller’s storage on the left. Follow its pinned address into the third tuple slot.
 
 ```csharp
+startingDelayLevel = 0;
 fixed (int* pinnedStartingDelayLevel = &startingDelayLevel)
 {
     var startingDelayLevelPtr = (nint)pinnedStartingDelayLevel;
     return string.Create(length,
         (delayInSeconds, address, startingDelayLevelPtr), Action);
+    // static local function Action below
 }
 ```
 
-Inside the static callback, we tracked the first set bit in a local and wrote it back through the pinned address after copying `address`:
+Keep the caller’s slot visible as we enter `Action`. Put its local on the right. Both are called `startingDelayLevel`. In the [original implementation](https://github.com/Particular/NServiceBus.RabbitMQ/blob/70943294/src/NServiceBus.Transport.RabbitMQ/DelayedDelivery/DelayInfrastructure.cs#L81-L125), the assignment happens on the first set bit inside the loop. Show this excerpt:
 
 ```csharp
-var flag = bitVector[mask << level];
-if (startingDelayLevel == 0 && flag)
+static void Action(Span<char> span, (int, string, nint) state)
 {
-    startingDelayLevel = level;
+    var (delayInSeconds, address, startingDelayLevelPtr) = state;
+    var startingDelayLevel = 0;
+    startingDelayLevel = level; // first set bit in the loop (excerpt)
+    Unsafe.Write(startingDelayLevelPtr.ToPointer(), startingDelayLevel);
 }
-// ...after copying address:
-Unsafe.Write(startingDelayLevelPtr.ToPointer(), startingDelayLevel);
 ```
+
+“Thirteen seconds. We found level three. What’s in the caller’s variable?” Pause at **0 | 3**. Highlight `Unsafe.Write` without changing either value. Click again. Only the left slot changes: **3 | 3**.
+
+“Look at what we just did. We’re inside a static local function. We captured nothing. We returned nothing. And we changed an integer in the caller.” The pointer is unchanged. It’s the integer at that address we wrote to.
 
 That only works because `string.Create` executes synchronously before the `fixed` block exits. Every future maintainer now has to verify why smuggling a pointer through an `nint` is safe here.
 
@@ -259,6 +275,8 @@ Check `0`, `1`, and `13`. The callback state shrinks back to `(delayInSeconds, a
 **Take-home rule when an optimization gets awkward:** write down each output and the inputs it actually depends on. Insisting on one pass coupled two independent answers.
 
 “Suppose we delay one order in a hundred. At 10,000 orders a second, how often do we build that key? A hundred times. Saving 640 bytes each time buys us 64 KB/s.”
+
+**Would we build this today?** [RabbitMQ 4.4](https://www.rabbitmq.com/blog/2026/10/20/rabbitmq-4.4-release#delayed-messages) lets a producer specify a future delivery time for a quorum queue. Contrast *wait, then route to orders* with *route to orders now, hold until due*. “We just spent several minutes making this string cheaper. If the destination queue can do the waiting, do we need to build it at all?” This is a broker feature, not an automatic transport change.
 
 **Bridge → ContextBag:** “Now let's look at something we create several times for *every* order.”
 
@@ -636,7 +654,7 @@ Seven recurring visuals carry the narrative so the deck doesn't become a wall of
 
 1. **Queue graph** (Opening → Close): 10k arriving vs 9k completing (growing backlog), then a dashed 11k completion target at the close. Show backlog separately falling from 600k to zero over ten minutes in that projection.
 2. **CPU-between-I/O timeline** (Opening): 3 interleaved orders filling the gaps between I/O waits on the same core.
-3. **Routing key binary tree / bit breakdown** (Routing keys): `13 = 8 + 4 + 1` → `…1.1.0.1.orders`, starting level `3`.
+3. **Full 28-bit key → exchange/TTL queue trace → RabbitMQ 4.4 comparison** (Routing keys): `13 = 8 + 4 + 1` → `…1.1.0.1.orders`, starting level `3`.
 4. **Frugal inline-to-overflow diagram** (`ContextBag`): 0 entries, 2 entries inside `[InlineArray(8)]`, 9th entry spilling into `Dictionary? stash`.
 5. **AMQP buffer lifetime line** (Body ownership): receive buffer → release boundary → app reading `message.Body`, contrasting single-segment send vs receive copy.
 6. **Cold-start timeline + Pipeline chain** (Prewired pipeline → Source gen): first order paying startup vs warm order; `logging → validation → order handler` evolving to `logging → validation → ?`.

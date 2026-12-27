@@ -1,5 +1,6 @@
 import { accent, blue, white, muted, text, box, line, diagram, strip, sequence, code, frame } from './walkthrough.js';
 import { dayWrite, workedGuid } from './comb-guid.js';
+import { delayWalkthrough } from './rabbit-delay.js';
 
 function orderMap(focus) {
   const stages = ['Receive body', 'Dispatch', 'Saga ID', 'Delayed send'];
@@ -15,6 +16,27 @@ function orderMap(focus) {
 }
 
 export const orderStep = (focus, title, note) => frame(title, orderMap(focus), note);
+
+function levelStorage(step) {
+  const active = step !== 'caller' && step !== 'address';
+  const writing = step === 'before' || step === 'after';
+  const changed = step === 'after';
+  const local = step === 'local' ? 0 : 3;
+  const cell = (x, label, value, focus) => {
+    const color = focus ? accent : white;
+    return text(x, 39, label, muted, 31) + box(x, 65, 535, 137, focus ? accent : blue) +
+      text(x + 24, 147, 'startingDelayLevel', color, 33) + text(x + 474, 156, value, color, 62, 'middle');
+  };
+  const link = step === 'caller' ? '' :
+    line(566, 134, 1100, 134, writing ? accent : muted) +
+    `<path d="M545 134 l25 -14 v28Z" fill="${writing ? accent : muted}"/>` +
+    text(820, 109, writing ? 'Unsafe.Write' : 'state.Item3', writing ? accent : muted, 35, 'middle') +
+    text(820, 188, changed ? 'wrote 3' : 'address', muted, 29, 'middle');
+  return diagram('Caller’s out parameter: ' + (changed ? 3 : 0) + (active ? '. Static callback local: ' + local : ''),
+    cell(5, 'Caller · out int', changed ? 3 : 0, changed || step === 'caller') + link +
+    (active ? cell(1100, 'static void Action · local', local, step === 'found') :
+      text(1120, 148, step === 'caller' ? 'Action not called yet' : 'Callback state', muted, 34)), 218);
+}
 
 function indexPages(ordered) {
   const inserts = ordered ? [5, 5, 5] : [3, 0, 4];
@@ -146,14 +168,8 @@ export const hotPath = {
         'Separate the first fix from the subsequent bounded shared rentals.', '<a href="https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2180">SQL Persistence #2180</a> · Original writer pool'), original];
   },
   routing(original) {
-    const route = diagram('Delay 13 seconds by waiting at levels 3, 2 and 0', sequence(4, i => {
-      const x = i * 409, wait = i !== 2;
-      return text(x + 175, 93, `Level ${3 - i}`, muted, 34, 'middle') + box(x + 15, 145, 320, 140, wait ? blue : muted, wait ? blue : 'none') +
-        text(x + 175, 232, wait ? `Wait ${8 >> i}s` : 'Skip 2s', white, 38, 'middle') +
-        (i < 3 ? text(x + 372, 230, '→', muted, 47, 'middle') : '') + text(x + 175, 395, wait ? 1 : 0, wait ? white : muted, 60, 'middle');
-    }) + text(820, 530, '8 + 4 + 1 = 13 seconds', accent, 45, 'middle'));
-    return [orderStep(3, 'This order needs a delayed message', 'Zoom into the RabbitMQ transport. The destination is orders.'),
-      frame('How do we wait 13 seconds?', route, 'Walk the low four levels. The transport writes a bit and a dot for each level.'), original,
+    return [orderStep(3, 'Can the broker wait 13 seconds?', 'For years we used this topology to keep scheduling inside RabbitMQ without requiring a plugin.'),
+      ...delayWalkthrough(original),
       frame('One call has to answer two questions', code(signature + ';', '2', 'Routing key · simplified signature') +
         strip('return    …1.1.0.1.orders<br>out       <strong>?</strong>'), 'The caller needs the key and the level where routing begins.')];
   },
@@ -162,16 +178,30 @@ export const hotPath = {
     return [frame('Write directly into the final string', code(body, '', 'Routing key · string only', true), 'Read the callback as a whole. Notice that the state only carries the delay and address.'),
       frame(original.title, code(body, '1-2', 'Routing key · string only', true), original.note, 'return: …1.1.0.1.orders &nbsp; · &nbsp; out: ?')];
   },
-  pointer(original) {
-    return [{ ...original, body: original.body + strip('return    …1.1.0.1.orders<br>out       <strong>?</strong>'), caption: '' }];
+  pointer(original, source) {
+    const view = lines => code(source, lines, 'CalculateRoutingKey · excerpt', true);
+    return [
+      frame(original.title, view('1') + levelStorage('caller'), original.note),
+      frame('Pass the address, not the value', view('4-6') + levelStorage('address'),
+        'The state tuple contains a copy of the address. It still points at the caller’s integer.'),
+    ];
   },
-  callback(original) {
-    return [{ ...original, body: original.body + strip('return    …1.1.0.1.orders<br>out       <strong>3</strong>'), caption: '' },
-      frame('What keeps that pointer valid?', code(`fixed (int* p = &startingDelayLevel)
+  callback(original, source) {
+    const view = lines => code(source, lines, 'Action · loop and string writes omitted', true);
+    return [
+      frame(original.title, view('1-4') + levelStorage('local'), original.note),
+      frame('The callback found level 3. Who knows?', view('5') + levelStorage('found'),
+        'Stop here. The key is ready, but the caller’s out parameter is still zero. Action returns void and captures nothing.'),
+      frame('Watch the caller’s variable', view('6') + levelStorage('before'),
+        'Follow the pointer from the state tuple back to its target. What changes when this line runs?'),
+      frame('Watch the caller’s variable', view('6') + levelStorage('after'),
+        'The address did not change. We wrote 3 into the caller’s storage from inside a static local function. No capture and no return value.'),
+      frame('What keeps that address valid?', code(`fixed (int* p = &startingDelayLevel)
 {
-    // string.Create invokes the callback here.
-    return string.Create(length, (delay, address, (nint)p), Write);
-}`, '3-4', 'Synchronous callback · simplified', true) + strip('The callback must finish <strong>before we leave fixed</strong>.'), 'The callback cannot save the address for later.')];
+    return string.Create(length, (delay, address, (nint)p), Action);
+}`, '3', 'Synchronous callback · simplified', true) + strip('Action must finish <strong>before we leave fixed</strong>.'),
+        'string.Create invokes Action synchronously. Passing a pointer as an integer does not extend its lifetime. It must not escape the fixed block.'),
+    ];
   },
   independent(original) {
     return [frame('Which inputs does each answer need?', diagram('Delay determines the level. Delay and address determine the key.',
