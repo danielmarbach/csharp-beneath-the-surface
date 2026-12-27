@@ -1,6 +1,6 @@
 # C# Beneath the Surface
 
-The primary talk is **50 minutes** (matching the [March 2027 booking](PRODUCT.md)). For a **60-minute** slot, insert the optional **Atomic layout** chapter after `ContextBag` and give Act II and the close a little extra breathing room. Times include audience interaction. The order service is hypothetical; the linked library measurements are real. Treat code as progressive reveals. Wait for answers at the opening, the routing key puzzle (`13 → 3`), and the closing calculation (`11,000/s`). Elsewhere, pause briefly and keep going.
+The primary talk is **50 minutes** (matching the [March 2027 booking](PRODUCT.md)). For a **60-minute** slot, insert the optional **Atomic layout** chapter after `ContextBag` and give Act II and the close a little extra breathing room. Use the full slot for the talk, including the audience prompts. There’s no separate Q&A. The order service is hypothetical; the linked library measurements are real. Treat code as progressive reveals. Wait for answers at the opening, the routing key puzzle (`13 → 3`), and the closing calculation (`11,000/s`). Elsewhere, pause briefly and keep going.
 
 | Act | Chapter | 50-min talk | 60-min talk |
 | --- | --- | --- | --- |
@@ -151,7 +151,7 @@ buffer = newBuffer;
 ArrayPool<char>.Shared.Return(oldBuffer, clearArray: true);
 ```
 
-**Reveal the [#2184 measurements](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2184)** (.NET 10, end-to-end saga save): at **100K chars**, allocation halved (**999 KB → 495 KB**) and Gen2 collections per 1,000 saves fell from **174 → 52**; at **1M chars**, **8.71 MB → 4.72 MB** and Gen2 collections dropped from **571 → 0**. *(Keep [#2185](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2185) — pooling `Newtonsoft.Json`'s reader and catching the writer's upstream double-return bug — for Q&A and the handout.)*
+**Reveal the [#2184 measurements](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2184)** (.NET 10, end-to-end saga save): at **100K chars**, allocation halved (**999 KB → 495 KB**) and Gen2 collections per 1,000 saves fell from **174 → 52**; at **1M chars**, **8.71 MB → 4.72 MB** and Gen2 collections dropped from **571 → 0**. *(Keep [#2185](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2185) — pooling `Newtonsoft.Json`'s reader and catching the writer's upstream double-return bug — in the handout.)*
 
 Put the three-tier rule on screen: **tiny local scratch → `stackalloc`; bounded reusable buffers → `ArrayPool<T>.Shared` (with `clearArray` when sensitive); huge/unbounded payloads → chunked growth, stop pooling.** Pooling isn't a blanket rule — *it depends on size, lifetime, and who trims the pool.*
 
@@ -237,7 +237,9 @@ Check `0`, `1`, and `13`. The callback state shrinks back to `(delayInSeconds, a
 
 **Take-home rule when an optimization gets awkward:** write down each output and the inputs it actually depends on. Insisting on one pass coupled two independent answers.
 
-**Bridge → Custom frugal structures:** “We just used a common-path-plus-overflow design for buffers (`ArrayPool` up to 1M, then `StringBuilder`). What happens when we apply that exact same thinking to the built-in collections we reach for by default?”
+“Suppose we delay one order in a hundred. At 10,000 orders a second, how often do we build that key? A hundred times. Saving 640 bytes each time buys us 64 KB/s.”
+
+**Bridge → ContextBag:** “Now let's look at something we create several times for *every* order.”
 
 ## 18–23 · When built-in collections know too little
 
@@ -251,7 +253,7 @@ Put the traced counts from [ContextBag #7823](https://github.com/Particular/NSer
 - `InvokeHandlerContext`: **0–2** (saga state)
 - Outgoing contexts: **0–1**
 
-“No pipeline context in practice holds more than two items at once. Yet on the first write, every single one allocated a general-purpose `Dictionary`, its bucket array, and its entry array — built for arbitrary size and `O(1)` hashing.”
+“In that trace, no pipeline context held more than two items at once. Yet on the first write, every single one allocated a general-purpose `Dictionary`, its bucket array, and its entry array — built for arbitrary size and `O(1)` hashing.”
 
 Name the broader pattern: **frugal data structures** (like WPF's `FrugalList` or small-buffer optimization). Built-in collections have to serve every workload. When you *know* your common cardinality is tiny, a custom hybrid structure optimizes for the common path and overflows only when needed.
 
@@ -286,13 +288,18 @@ else
 
 A linear scan over ≤ 8 inline slots is `O(n)` on paper, yet wins in practice on cache locality and zero extra heap allocations — while the `Dictionary` stays as a safety valve for user code that stashes dozens of entries.
 
-**Reveal the [#7823 microbenchmark](https://github.com/Particular/NServiceBus/pull/7823)** (allocation includes the `ContextBag` itself):
-- **Set 4 items (inline):** **67.8 ns / 488 B → 10.8 ns / 96 B** (~6× faster, ~5× less memory)
-- **Set 8 items (inline):** **127.1 ns / 1,016 B → 29.7 ns / 160 B** (~4.3× faster, ~6.3× less memory)
+**Reveal the variant benchmarks** (Apple M3 Max, .NET 10). Compare the dictionary with the eight-slot design from [#7823](https://github.com/Particular/NServiceBus/pull/7823). Allocations include the benchmark bag.
 
-Keep both tradeoffs visible:
-1. **Every bag pays upfront:** 8 inline slots add 64 bytes to every `ContextBag` (even empty ones). Measure your real item-count distribution before picking `N`.
-2. **Know when to stop tuning:** a manually unrolled 4-field version was even faster on reads (**1.3 ns vs 2.9 ns**), and we *rejected* it — 17 fields and duplicated null checks across every method wasn't worth 1.6 ns inside an I/O pipeline. *(Also note: in the full synthetic stress harness, GC count dropped ~35% while `% Time in GC` stayed near 50% — another reminder that removing one allocation cluster just reveals the next one until you stack improvements across layers.)*
+| Set | Dictionary | InlineArray8 |
+| --- | ---: | ---: |
+| 4 items | 67.8 ns / 488 B | 12.0 ns / 160 B |
+| 8 items | 127.1 ns / 1,016 B | 29.7 ns / 160 B |
+
+“Why eight if we saw two? We left room for user code. That room isn't free.” Each slot holds two references. On a 64-bit runtime that's **128 bytes of inline storage**, even when empty. At 12 items every inline variant spills, and the Set times converge around **150–200 ns**. Measure your own distribution before picking a capacity.
+
+For Get with four items, the manually unrolled four-slot version beat the eight-slot array (**1.3 vs 3.1 ns**). We chose the loop over duplicating checks in every method.
+
+**Change the scale.** “In a separate synthetic stress test we tried four inline slots *plus pooling*. Allocated bytes fell **22%**. How much more work got through? **4.4%**.” Show **136,354 → 142,374 leaves/s**. Keep the experiment label visible: this wasn't a throughput measurement of the eight-slot implementation.
 
 **50-minute bridge → Body ownership:** “Every fix so far — stack, bounded pool, `string.Create`, inline array — worked because we owned the data inside one type or method. What happens when we *don't* own the bytes, and local tricks hit a wall?”
 
@@ -563,7 +570,7 @@ extension (EndpointConfiguration endpointConfiguration)
 
 Name the tradeoff plainly: familiar call site for the caller, one more indirection when stepping through execution in a debugger. *(Evidence note for slides: mark startup timing comparison as pending / qualitative until measured in-repo under identical publish settings — verify the published trimmed/AOT app actually handles the message, and never credit the generator for a change in hosting or publish mode.)*
 
-**Test the boundary:** “A customer drops a plugin DLL into a folder after we published the app. Which part of this still works?” A generator can't register a type the host build never saw. Keep a runtime path — or let the plugin bring its own registration.
+**Test the boundary:** “A customer drops a plugin DLL into a folder after we published the app. Which part of this still works?” A generator can't register a type the host build never saw. On a JIT host that supports dynamic loading, keep runtime discovery or let the plugin register itself. Native AOT cannot load a new managed assembly after publication.
 
 **Decision rule for your own project:** write the desired output for two real types and underline what varies. Predictable from source + worth maintaining? Generate it. Driven by deployment config? Wire at startup like the pipeline. Only two registrations? Ship the hand-written lines.
 
@@ -582,19 +589,21 @@ We still only know **9,000** — library microbenchmarks aren't a service load t
 
 Wait for the room to do the math: **11,000 completed orders/s** while 10,000 keep arriving. That is our acceptance criterion.
 
-“Same hardware, same order mix, CPU still the limit. How much CPU per order do we need to cut?” `9,000 ÷ 11,000` → we need to save **about 18% of CPU time per order**.
+“Same hardware, same order mix, CPU still the limit. How much CPU per order do we need to cut?” `1 − 9,000 ÷ 11,000` → we need to save **about 18.2% of CPU time per order**.
 
 Now draw the CPU budget of one order as a **100-unit bar** — this is where the whole talk compounds:
-- No single PR had to find 18% on its own.
+- No single PR had to find 18.2% on its own.
 - Cut **6 units** in the SDK (stop copying the body), **5 units** in the transport (known-length writes, fewer temp buffers), and **8 units** in dispatch (inline context bags and prewired invokers).
-- Now we're at **81 units** — past the 18% target and worth putting under a real load test (where the database or broker may now become the new limit). *(Be explicit: 6/5/8 are illustrative layer savings, not percentages from those PRs.)*
+- Now we're at **81 units** — past the 18.2% target and worth putting under a real load test (where the database or broker may now become the new limit). *(Be explicit: 6/5/8 are illustrative layer savings, not percentages from those PRs.)*
 
 Leave three closing questions on screen:
-1. **Can this change close the gap?** Calculate the ceiling first (a 5% slice can't deliver 18% even at zero cost).
+1. **Can this change close the gap?** Calculate the ceiling first (a 5% slice can't deliver 18.2% even at zero cost).
 2. **What do we already know — and when?** Size before writing, common cardinality before reaching for a dictionary, owner before copying, call shape before startup, handler pairs at compile time. Leave deployment choices to the running app.
 3. **What would actually justify re-platforming?** A profile proving a runtime ceiling *after* fixing ownership and design, plus a prototype on the target stack meeting the same contract and latency target — including operational cost.
 
-Watch the queue line cross above 10,000 and drain. Glance once at the cold-start function: did the published binary find its handler, and did the first order finish sooner?
+Draw a **dashed projection** at 11,000 completions/s. Label it **load-test target**. At that rate the backlog reaches zero in ten minutes. Leave the measured service result open.
+
+Return to the cold-start timeline. “We know how much faster we built the pipeline. We removed the need to generate code at startup. Did the first order finish sooner? We'd have to time it from a cold start through a successful handler call.”
 
 “And if someone on Monday still suggests rewriting the worker in Rust, ask them to sketch the new version. If it copies the message body once instead of three times, I'd really like to try that idea in C# first.”
 
@@ -604,13 +613,13 @@ Watch the queue line cross above 10,000 and drain. Glance once at the cold-start
 
 Seven recurring visuals carry the narrative so the deck doesn't become a wall of code cards (build as clean inline SVGs in `#16283b` / `#3c6d9d` / `#ffa94d` matching `DESIGN.md`):
 
-1. **Queue graph** (Opening → Close): 10k arriving vs 9k completing (growing backlog), returning at the close crossing to 11k and draining.
+1. **Queue graph** (Opening → Close): 10k arriving vs 9k completing (growing backlog), then a dashed 11k completion target at the close. Show backlog separately falling from 600k to zero over ten minutes in that projection.
 2. **CPU-between-I/O timeline** (Opening): 3 interleaved orders filling the gaps between I/O waits on the same core.
 3. **Routing key binary tree / bit breakdown** (Routing keys): `13 = 8 + 4 + 1` → `…1.1.0.1.orders`, starting level `3`.
 4. **Frugal inline-to-overflow diagram** (`ContextBag`): 0 entries, 2 entries inside `[InlineArray(8)]`, 9th entry spilling into `Dictionary? stash`.
 5. **AMQP buffer lifetime line** (Body ownership): receive buffer → release boundary → app reading `message.Body`, contrasting single-segment send vs receive copy.
 6. **Cold-start timeline + Pipeline chain** (Prewired pipeline → Source gen): first order paying startup vs warm order; `logging → validation → order handler` evolving to `logging → validation → ?`.
-7. **100-unit per-order CPU budget bar** (Close): `100 → 100 - 6 - 5 - 8 = 81` against the 82-unit (18% savings) target line.
+7. **100-unit per-order CPU budget bar** (Close): `100 → 100 - 6 - 5 - 8 = 81` against the 81.8-unit (18.2% savings) target line.
 
 ---
 
@@ -618,13 +627,13 @@ Seven recurring visuals carry the narrative so the deck doesn't become a wall of
 
 - **50 minutes (primary):** Speak Frame → Act I (Scratch space & bounded pooling, Routing keys, Custom frugal structures, Body ownership) → Act II (Prewired pipeline, Source generation) → Payoff. Rejoin Act II at minute **29** with 21 minutes left. Protect the hand-written registration step and the 6-minute close.
 - **60 minutes:** Insert **Optional · Atomic layout** between `ContextBag` and Body ownership. Rejoin Act II at minute **36**.
-- **If Q&A must fit inside 50 minutes:** reclaim 5 minutes by keeping the SQL saga pooling beat to the spoken 32K → 1M rule without the `MakeRoom` code block (1m), shortening the pointer callback to just `fixed` + `Unsafe.Write` (1.5m), skipping the manual-unrolling mention in `ContextBag` (0.5m), and describing the interceptor tradeoff without expanding its body (2m).
-- **For questions on Routing keys:** keep [#1617](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1617) handy — an intermediate PR that replaced `BitVector32` with `((delayInSeconds >> level) & 1) != 0` before `#1842` removed the pointer.
-- **Pre-publish checklist:** Verify the two `planetgeek.ch/2026/...` URLs before publishing slides/handout; decide whether Source Generation gets an in-repo startup benchmark or a `.pill.pending` marker.
+- **If running late:** skip the SQL writer growth code, show only `fixed` and `Unsafe.Write` for the pointer callback, or explain the interceptor tradeoff without expanding its body. Keep the stress-test comparison and the closing calculation.
+- **Routing key history:** keep [#1617](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1617) handy — an intermediate PR that replaced `BitVector32` with `((delayInSeconds >> level) & 1) != 0` before `#1842` removed the pointer.
+- **Pre-publish checklist:** Verify the two `planetgeek.ch/2026/...` URLs before publishing slides/handout; if measuring cold start, time the first completed order under identical publish settings. Otherwise keep that outcome qualitative.
 
 ---
 
-## Bonus / Q&A Backups (also in `HANDOUT.md`)
+## Bonus material (also in `HANDOUT.md`)
 
 ### Backup · Deterministic IDs across redelivery (`UUIDv8`)
 

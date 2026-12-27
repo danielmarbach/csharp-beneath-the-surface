@@ -25,7 +25,7 @@ Across every example in this talk, the guiding question is the same:
 | What we already know | Technique | Watch out for |
 | --- | --- | --- |
 | Fixed, small size that never leaves the method | `stackalloc` + `Span<T>` + `BinaryPrimitives` | Stack overflow on large or unbounded sizes; multi-targeting `.NET Framework` needs `MemoryMarshal` fallback |
-| Bounded reusable buffer with a clear return boundary | `ArrayPool<T>.Shared` (with an upper cap + overflow) | Rentals may be larger and stale (`clearArray: true` for sensitive data); untrimmed custom pools pin LOH memory forever, while unbounded pooling can OOM during growth |
+| Bounded reusable buffer with a clear return boundary | `ArrayPool<T>.Shared` (with an upper cap + overflow) | Rentals may be larger and stale (`clearArray: true` for sensitive data); untrimmed custom pools can retain large arrays for the lifetime of the process, while unbounded pooling can OOM during growth |
 | Exact output length of an immutable `string` | `string.Create` + `static` state lambda | Do not smuggle pointers (`fixed`/`Unsafe.Write`) across the callback to compute an unrelated output |
 | Common collection cardinality is tiny (e.g. 0–2 items) | Custom frugal structure (`[InlineArray(N)]` + `Dictionary` overflow) | Every instance pays for `N` inline slots even when empty; measure real item-count distributions before picking `N` |
 | Who owns incoming bytes and when buffers are reclaimed | Encode ownership in distinct types/factories | Local caching inside a getter breaks if callers can mutate raw underlying representations |
@@ -168,12 +168,16 @@ else
 }
 ```
 
-- **Measured result (`#7823`, microbenchmark — allocation includes the `ContextBag` itself):**
-  - **Set 4 items (inline):** **67.8 ns / 488 B → 10.8 ns / 96 B** (~6× faster, ~5× less memory)
-  - **Set 8 items (inline):** **127.1 ns / 1,016 B → 29.7 ns / 160 B** (~4.3× faster, ~6.3× less memory)
-- **Tradeoffs & knowing when to stop:**
-  - Every `ContextBag` pays **64 bytes** upfront for 8 inline slots (even when empty) — verify your real cardinality distribution before choosing `N`.
-  - A manually unrolled 4-field version was faster on reads (**1.3 ns vs 2.9 ns**) and intentionally rejected: 17 fields and duplicated null checks across every method wasn't worth 1.6 ns in an I/O pipeline.
+**Variant benchmarks** (BenchmarkDotNet, Apple M3 Max, .NET 10). Allocations include the benchmark bag. The 10.8 ns / 96 B result for four items belongs to the **four-slot** variant, not the eight-slot design in [#7823](https://github.com/Particular/NServiceBus/pull/7823).
+
+| Set | Dictionary | InlineArray4 | InlineArray8 |
+| --- | ---: | ---: | ---: |
+| 4 items | 67.8 ns / 488 B | 10.8 ns / 96 B | 12.0 ns / 160 B |
+| 8 items | 127.1 ns / 1,016 B | — | 29.7 ns / 160 B |
+
+- **Capacity:** The traced pipeline contexts held at most two items. Eight slots leave room for user code, but eight key/value pairs occupy **128 bytes of inline storage** on a 64-bit runtime, even when empty. At 12 items all inline variants spill to the dictionary and Set times converge around **150–200 ns**.
+- **Maintenance:** For Get with four items, manually unrolled slots took **1.3 ns**, versus **2.9 ns** for InlineArray4 and **3.1 ns** for InlineArray8. We kept the loop rather than duplicate the checks across methods.
+- **Throughput:** In a separate synthetic stress test, **four inline slots plus pooling** reduced allocated bytes by **22%** (13.53 → 10.56 GB) and increased throughput by **4.4%** (136,354 → 142,374 leaves/s). That experiment doesn't establish the throughput gain of InlineArray8.
 - **Review question:** *Does this hot type really need a general-purpose collection's worst-case guarantees, or do we know its common cardinality well enough to optimize inline and overflow only on the rare path?*
 
 ---
@@ -260,7 +264,8 @@ public override Task Invoke(IBehaviorContext context)
   2. **Hand-written boring registration:** Knowing both types reduces registration to two direct calls (great if you only have a couple of handlers; drifts as soon as handlers implement multiple interfaces or messages gain base classes).
   3. **Source-generated method (`[Handler]`):** Emits a direct method (`configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler()`) with static type references visible to the trimmer.
   4. **Compile-time interceptor (`[InterceptsLocation]`):** Optional ergonomic layer that keeps the familiar `configuration.AddHandler<OrderCreatedHandler>()` call site and redirects it at compile time — trading a slightly less obvious step-in path during debugging for unchanged caller syntax.
-- **Boundary check (plugins):** A source generator can only see types present when the host compiles. For plugins dropped into a folder after publish, keep a runtime discovery path or have the plugin ship its own registration.
+- **Boundary check (plugins):** A host generator can't register a type it never saw. On a JIT host that supports dynamic loading, keep runtime discovery or let the plugin register itself. Native AOT cannot load a new managed assembly after publication.
+- **Cold-start check:** Verify the published app handles the message, then time a cold start through the first completed order under identical hosting and publish settings. The 330× result measures pipeline construction alone.
 - **Decision rule:** Write the desired output for two real types and underline what varies.
   - Predictable from source + painful to keep in sync → **source generator**
   - Depends on deployment config → **startup wiring** (like the pipeline)
@@ -270,9 +275,11 @@ public override Task Invoke(IBehaviorContext context)
 
 ## Closing Checklist (Before Reaching for Another Language)
 
+**Worked example:** Suppose 10,000 orders/s arrive and we complete 9,000/s. After ten minutes, 600,000 orders are waiting. To clear them in the next ten minutes while arrivals continue, we need `10,000 + 600,000 ÷ 600 = 11,000` completions/s. With the same hardware and order mix, if CPU remains the limit, we need to cut CPU per order by `1 − 9,000 ÷ 11,000 ≈ 18.2%`. That's a load-test target, not a measured outcome.
+
 Ask these three questions before spending a week micro-optimizing or proposing a rewrite:
 
-1. **Can this change close the gap?** Calculate the theoretical ceiling first. Individual 5–8% layer wins rarely solve an 18% deficit alone, *but compounding them across SDK, transport, and dispatch can*.
+1. **Can this change close the gap?** Eliminating a 5% slice can't save 18.2%. Weight each saving by how often the work happens. If only one order in a hundred is delayed, saving 640 B per routing key saves 64 KB/s at 10,000 orders/s. Measure the combined changes at your latency target.
 2. **What do we already know — and when?** Size before writing, common cardinality before reaching for a dictionary, owner before copying, call shape before startup, handler pairs at compile time. Leave deployment decisions to runtime.
 3. **What would actually justify re-platforming?** A profile isolating a remaining runtime ceiling *after* fixing ownership and design, plus a prototype on the target stack meeting the same contract, tail latency, and operational cost.
 
