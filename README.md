@@ -2,6 +2,7 @@
 
 - **Slides:** https://danielmarbach.github.io/csharp-beneath-the-surface/
 - **PDF:** [slides.pdf](slides.pdf)
+- **Handout:** [HANDOUT.md](HANDOUT.md)
 
 ## Abstract
 

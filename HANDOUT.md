@@ -1,0 +1,354 @@
+# C# Beneath the Surface — Companion Handout
+
+Standalone reference for **C# Beneath the Surface: Pushing Performance Beyond the Usual Limits** by Daniel Marbach.
+
+- **Slides:** https://danielmarbach.github.io/csharp-beneath-the-surface/
+- **Slide PDF:** [slides.pdf](slides.pdf)
+
+---
+
+## The Mental Model
+
+Before touching any low-level C# feature, fix two things:
+
+1. **Name the metric you need to move** (keep hardware and workload mix fixed):
+   - **Sustained throughput at your latency target** (hot path — work paid on every message/request)
+   - **Time to first completed unit of work** (cold path — startup, JIT/codegen, assembly scanning)
+2. **Check the ceiling before you optimize.** Look at:
+   **CPU cost per call × calls per unit of work × throughput**
+   If a slice accounts for 5% of per-order CPU, even making it *free* raises 9,000 orders/s to at most `9,000 ÷ 0.95 ≈ 9,474 orders/s`. Fix I/O (redundant DB round trips, unbatched sends) first; optimize CPU only once profiling shows workers are CPU-bound.
+
+Across every example in this talk, the guiding question is the same:
+
+> **What do we already know, and what work can we stop doing because we know it?**
+
+| What we already know | Technique | Watch out for |
+| --- | --- | --- |
+| Fixed, small size that never leaves the method | `stackalloc` + `Span<T>` + `BinaryPrimitives` | Stack overflow on large or unbounded sizes; multi-targeting `.NET Framework` needs `MemoryMarshal` fallback |
+| Bounded reusable buffer with a clear return boundary | `ArrayPool<T>.Shared` (with an upper cap + overflow) | Rentals may be larger and stale (`clearArray: true` for sensitive data); untrimmed custom pools pin LOH memory forever, while unbounded pooling can OOM during growth |
+| Exact output length of an immutable `string` | `string.Create` + `static` state lambda | Do not smuggle pointers (`fixed`/`Unsafe.Write`) across the callback to compute an unrelated output |
+| Common collection cardinality is tiny (e.g. 0–2 items) | Custom frugal structure (`[InlineArray(N)]` + `Dictionary` overflow) | Every instance pays for `N` inline slots even when empty; measure real item-count distributions before picking `N` |
+| Who owns incoming bytes and when buffers are reclaimed | Encode ownership in distinct types/factories | Local caching inside a getter breaks if callers can mutate raw underlying representations |
+| Typed call shape of each stage at authoring time | Prewired generic nodes + Default Interface Members | Leaves ordering configurable at startup while removing runtime `Expression.Compile` / JIT dependency |
+| Handler-to-message pairs at build time | Roslyn source generator (+ optional interceptor) | Breaks dynamic runtime plugins unless you keep a runtime registration path |
+
+---
+
+## Act I · Hot Path (Work Paid Per Message)
+
+### 1. Scratch Space & Bounded Pooling (`CombGuid` + SQL Saga Serialization)
+
+**Part A — Fixed local scratch (`CombGuid`):**
+- **PR:** [Particular/NServiceBus#6236](https://github.com/Particular/NServiceBus/pull/6236)
+- **Problem:** Generating a SQL-Server-ordered sequential GUID allocated three temporary byte arrays (`Guid.ToByteArray()` + two `BitConverter.GetBytes()` arrays reversed in place) — 104 B per ID.
+- **What we knew:** The scratch space is always 16 bytes and never escapes the method.
+- **Fix:** Multi-target directly instead of hiding behind `.NET Standard`, allocate scratch space on the stack, write big-endian bytes with `BinaryPrimitives`, and preserve the exact trailing-byte layout SQL Server sorts on:
+
+```csharp
+Span<byte> guidArray = stackalloc byte[16];
+#if NETCOREAPP
+if (!newGuid.TryWriteBytes(guidArray))
+#else
+if (!MemoryMarshal.TryWrite(guidArray, ref newGuid))
+#endif
+{
+    guidArray = newGuid.ToByteArray();
+}
+
+Span<byte> daysArray = stackalloc byte[sizeof(int)];
+BinaryPrimitives.WriteInt32BigEndian(daysArray, days.Days);
+daysArray.Slice(daysArray.Length - 2).CopyTo(guidArray.Slice(10, 2));
+```
+
+- **Measured result (`#6236`):**
+  - `.NET 6`: **129.5 → 103.6 ns**, **104 B → 0 B** allocated
+  - `.NET Framework 4.8`: **227.6 → 177.6 ns**, **104 B → 0 B** allocated
+- **Note on newer ID formats:** ULID and `Guid.CreateVersion7()` (.NET 9+) are great for greenfield schemes, not drop-in replacements when existing database sort order depends on trailing GUID bytes.
+
+**Part B — When to pool, and when to stop pooling (SQL Persistence Saga JSON):**
+- **PRs:** [Particular/NServiceBus.Persistence.Sql#2180](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2180) · [#2184](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2184) · [#2185](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2185)
+- **Why “always pool” fails:**
+  1. **Untrimmed custom pools & LOH (`#2180`):** A static `ConcurrentStack` pooled saga `char[]` buffers for the lifetime of the process. After one giant saga, passing the oversized buffer to `SqlClient` caused `SqlClient` to copy the entire array regardless of `Size` (4.2 MB allocated for a 201-char saga → `OutOfMemoryException`). The immediate fix passed an exact-length string and dropped writers above **32K chars (64 KiB)** to keep pooled arrays off the **Large Object Heap (85,000 B)**.
+  2. **`ArrayPool<char>.Shared` with a ceiling (`#2184`):** Replacing the custom static stack with `ArrayPool<char>.Shared` (`PooledCharTextWriter`) meant idle arrays are trimmed ~60s after a Gen2 GC — lifting the 32K static-cache LOH limit. Still, pooling *without* an upper bound held every intermediate grown buffer in the pool during a giant save and OOM'd under a 256 MiB heap limit (and huge contiguous working buffers failed under Server GC). Above **1M chars**, `PooledCharTextWriter` **stops pooling**, switches to `StringBuilder` in 8,000-char slices, and returns buffers with `clearArray: true` so saga data doesn't linger for the next renter:
+
+```csharp
+var required = (long)length + count;
+if (required > MaxPooledSize) // 1M chars
+{
+    MoveToOverflow(); // StringBuilder in 8,000-char slices + return pooled buffer
+    return;
+}
+
+var newBuffer = ArrayPool<char>.Shared.Rent(
+    (int)Math.Max(required, Math.Min(buffer.Length * 2L, MaxPooledSize)));
+buffer.AsSpan(0, length).CopyTo(newBuffer);
+var oldBuffer = buffer;
+buffer = newBuffer;
+ArrayPool<char>.Shared.Return(oldBuffer, clearArray: true);
+```
+
+- **Measured result (`#2184`, .NET 10, end-to-end saga save):**
+  - **100K chars:** **999 KB → 495 KB** allocated; Gen2 / 1,000 saves **174 → 52**
+  - **1M chars:** **8.71 MB → 4.72 MB** allocated; Gen2 / 1,000 saves **571 → 0**
+  - **Retained memory** 200s after 200 concurrent 30K saves: **51.7 MB → 25.9 MB** (trimmed within 70s)
+  - **Bonus gotcha (`#2185`):** Pooling `Newtonsoft.Json`'s `JsonTextReader` via `IArrayPool<char>` cut large-string saga loads by **60–85%** — while review caught an upstream bug in `JsonTextWriter` (`JamesNK/Newtonsoft.Json#3148`) that returned the old array *before* renting the larger one, risking a double-return to the shared pool if the rent threw.
+- **Buffer sizing rule of thumb (“it depends”):**
+  - Tiny synchronous scratch that never escapes → **`stackalloc`**
+  - Bounded reusable buffer with a clean return path → **`ArrayPool<T>.Shared`** (`clearArray: true` for sensitive data)
+  - Huge or unbounded growth → **stop pooling**, grow in fixed-size chunks (e.g. `StringBuilder` slices)
+
+---
+
+### 2. Known-Length Immutable Strings & Deleting Clever Code (RabbitMQ Routing Keys)
+
+- **PRs:** [Particular/NServiceBus.RabbitMQ#1411](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1411) (optimization), [#1617](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1617) (bit-shift cleanup), [#1842](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1842) (pointer removal)
+- **Problem:** Building a delayed-delivery routing key (e.g. `13s` → `…1.1.0.1.orders`) allocated a `BitArray` and a `StringBuilder`, and also needed an `out int startingDelayLevel` (`3`).
+- **What we knew:** Every level writes 2 chars (`'1'`/`'0'` + `'.'`), so the exact string length is `2 * (MaxLevel + 1) + address.Length`. `string.Create` lets us write directly into the final string's `Span<char>`:
+
+```csharp
+var length = 2 * (MaxLevel + 1) + address.Length;
+return string.Create(length, (delayInSeconds, address), static (span, state) =>
+{
+    var bits = new BitVector32(state.delayInSeconds);
+    var mask = BitVector32.CreateMask();
+    var index = 0;
+    for (var level = MaxLevel; level >= 0; level--)
+    {
+        span[index++] = bits[mask << level] ? '1' : '0';
+        span[index++] = '.';
+    }
+    state.address.AsSpan().CopyTo(span[index..]);
+});
+```
+
+- **Measured result (`#1411`, delay `10`, `some-address`, .NET 8):**
+  - **209.60 → 56.13 ns** (**3.7× faster**)
+  - **800 B → 160 B** allocated (**5× less memory**)
+- **The mistake we undid:** Trying to compute `startingDelayLevel` *inside* the `static` `string.Create` callback forced pinning the `out` parameter with `fixed`, passing an `nint`, and calling `Unsafe.Write`. Yet `startingDelayLevel` never depended on the string at all — it is just the index of the highest set bit:
+
+```csharp
+if (delayInSeconds < 0)
+{
+    delayInSeconds = 0;
+}
+startingDelayLevel = BitOperations.Log2((uint)delayInSeconds);
+```
+
+- **Review question:** *When an optimization gets awkward, write down each output and the inputs it actually depends on. Are you coupling two independent calculations just to stay in one loop?*
+
+---
+
+### 3. Custom Frugal Structures for the Common Path (`ContextBag`)
+
+- **PR:** [Particular/NServiceBus#7823](https://github.com/Particular/NServiceBus/pull/7823)
+- **Problem:** Every `BehaviorContext` in the NServiceBus pipeline *is* a `ContextBag` (4 on the incoming path, up to 6 more on the outgoing path). Each bag lazily allocated a general-purpose `Dictionary<string, object>` + bucket/entry arrays on its first write — even though tracing every pipeline context showed **0–2 concurrent entries** in practice.
+- **What we knew:** Built-in collections optimize for arbitrary sizes. Like WPF's `FrugalList`, when you know the common path is tiny, a custom hybrid structure using C# 12's `[InlineArray]` avoids dictionary allocations for the common case and overflows to a `Dictionary` only on rare large bags:
+
+```csharp
+const int InlineArrayLength = 8;
+
+[InlineArray(InlineArrayLength)]
+struct SlotArray
+{
+    Slot _element0;
+}
+
+SlotArray slots;
+int count;
+Dictionary<string, object>? stash;
+
+// Adding a new key (after checking existing inline slots):
+if (count < InlineArrayLength)
+{
+    slots[count++] = new Slot { Key = key, Value = value };
+}
+else
+{
+    (stash ??= [])[key] = value;
+}
+```
+
+- **Measured result (`#7823`, microbenchmark — allocation includes the `ContextBag` itself):**
+  - **Set 4 items (inline):** **67.8 ns / 488 B → 10.8 ns / 96 B** (~6× faster, ~5× less memory)
+  - **Set 8 items (inline):** **127.1 ns / 1,016 B → 29.7 ns / 160 B** (~4.3× faster, ~6.3× less memory)
+- **Tradeoffs & knowing when to stop:**
+  - Every `ContextBag` pays **64 bytes** upfront for 8 inline slots (even when empty) — verify your real cardinality distribution before choosing `N`.
+  - A manually unrolled 4-field version was faster on reads (**1.3 ns vs 2.9 ns**) and intentionally rejected: 17 fields and duplicated null checks across every method wasn't worth 1.6 ns in an I/O pipeline.
+- **Review question:** *Does this hot type really need a general-purpose collection's worst-case guarantees, or do we know its common cardinality well enough to optimize inline and overflow only on the rare path?*
+
+---
+
+### 4. Earning a Redesign Through Ownership (Azure Service Bus `MessageBody`)
+
+- **Article & PR:** [Azure Service Bus: Earn the Redesign](https://www.planetgeek.ch/2026/05/22/azure-service-bus-earn-the-redesign/) · [Azure/azure-sdk-for-net#31214](https://github.com/Azure/azure-sdk-for-net/pull/31214)
+- **Problem:** Reading `message.Body` twice could convert from the underlying AMQP representation twice. Naive caching in the getter broke callers mutating `message.GetRawAmqpMessage().Body`, while exposing zero-copy views over received AMQP buffers broke once the AMQP library reclaimed those buffers.
+- **Why local fixes failed:** The `Body` getter did not know *where* the bytes came from or *who* kept them alive.
+- **Redesign:** Make ownership explicit at creation time via distinct factories:
+
+```csharp
+public static MessageBody FromReadOnlyMemorySegment(ReadOnlyMemory<byte> segment)
+    => new NonCopyingSingleSegmentMessageBody(segment);
+
+public static MessageBody FromReadOnlyMemorySegments(
+    IEnumerable<ReadOnlyMemory<byte>> segments)
+    => segments is MessageBody body
+        ? body
+        : new CopyingOnConversionMessageBody(segments);
+
+public static MessageBody FromDataSegments(IEnumerable<Data> segments)
+    => new EagerCopyingMessageBody(segments);
+```
+
+- **Measured follow-up (`#31214`, pre-sizing destination buffers for bounded multi-segment copies on .NET 6):**
+  - **16 segments:** **2,512 → 1,320 B** allocated
+  - **4 segments:** **496 → 456 B** allocated
+  - *(Measures the follow-up pre-sizing change; single-segment sends avoid copying altogether.)*
+- **Review question:** *If I remove this copy, who has to keep the original buffer alive, and for how long?*
+
+---
+
+## Act II · Cold Path (Startup, Trimming, Native AOT & Compile Time)
+
+### 5. Replacing Runtime Codegen with Prewired Generic Invokers
+
+- **Article & PRs:** [Pipeline Prewired Invokers](https://particular.net/blog/pipeline-prewired-invokers) · [Particular/NServiceBus#7631](https://github.com/Particular/NServiceBus/pull/7631) · [#7636](https://github.com/Particular/NServiceBus/pull/7636)
+- **Problem:** Building the behavior chain (`logging → validation → handler`) compiled expression trees at endpoint startup (`CompileFast()`). That added cold-start overhead on serverless/burst instances and blocked trimming and Native AOT (no JIT available at runtime).
+- **What we knew:** Endpoint configuration chooses *order* at startup, but each `IBehavior<TInContext, TOutContext>` already knows its input and output types at compile time.
+- **Fix:** Walk the configured behaviors backwards and let a Default Interface Member create a strongly-typed `InvokerNode`:
+
+```csharp
+InvokerNode? next = null;
+for (var i = behaviors.Length - 1; i >= 0; i--)
+{
+    next = behaviors[i].CreateInvokerNode(next);
+}
+return next!.Invoke;
+```
+
+```csharp
+// Inside IBehavior<TInContext, TOutContext>
+InvokerNode IBehavior.CreateInvokerNode(InvokerNode? next)
+{
+    Func<TOutContext, Task> nextFunc = next is null
+        ? CompletedNextCache<TOutContext>.Next
+        : next.Invoke;
+    return new InvokerNode<TInContext, TOutContext>(this, nextFunc);
+}
+
+// Per-invocation call inside InvokerNode<TInContext, TOutContext>
+public override Task Invoke(IBehaviorContext context)
+    => behavior.Invoke((TInContext)context, next);
+```
+
+- **Measured result (`#7631`, depth 10):**
+
+| Metric | Expression trees | Prewired |
+| --- | ---: | ---: |
+| Pipeline warmup | 672.160 µs | **2.021 µs** (~330× faster) |
+| Successful invocation | 28.01 ns | **20.94 ns** (25–29% faster across depths, 0 B allocated) |
+
+- **Takeaway:** Removing runtime codegen delivered faster startup, faster steady-state dispatch, *and* Native AOT compatibility in one move.
+
+---
+
+### 6. Moving Handler Discovery from Startup to Compile Time
+
+- **PRs:** [Particular/NServiceBus#7439](https://github.com/Particular/NServiceBus/pull/7439) · [#7597](https://github.com/Particular/NServiceBus/pull/7597) · [Generator approved output](https://github.com/Particular/NServiceBus/blob/1cc8b5468fad92127a29fa1277a8814cde1e9652/src/NServiceBus.Core.Analyzer.Tests.Roslyn5/ApprovalFiles/AddHandlerGeneratorTests.BasicHandlers.approved.txt) · [Interceptor approved output](https://github.com/Particular/NServiceBus/blob/1cc8b5468fad92127a29fa1277a8814cde1e9652/src/NServiceBus.Core.Analyzer.Tests.Roslyn5/ApprovalFiles/AddHandlerInterceptorTests.BasicHandlers.approved.txt)
+- **Problem:** Scanning assemblies with `assembly.GetTypes()` and `GetInterfaces()` repeats work on every cold start and hides handler types from the IL trimmer.
+- **Four progressive steps:**
+  1. **Explicit handler registration:** `configuration.AddHandler<OrderCreatedHandler>()` removes assembly scanning, but still needs `GetInterfaces()` to find `OrderCreated`.
+  2. **Hand-written boring registration:** Knowing both types reduces registration to two direct calls (great if you only have a couple of handlers; drifts as soon as handlers implement multiple interfaces or messages gain base classes).
+  3. **Source-generated method (`[Handler]`):** Emits a direct method (`configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler()`) with static type references visible to the trimmer.
+  4. **Compile-time interceptor (`[InterceptsLocation]`):** Optional ergonomic layer that keeps the familiar `configuration.AddHandler<OrderCreatedHandler>()` call site and redirects it at compile time — trading a slightly less obvious step-in path during debugging for unchanged caller syntax.
+- **Boundary check (plugins):** A source generator can only see types present when the host compiles. For plugins dropped into a folder after publish, keep a runtime discovery path or have the plugin ship its own registration.
+- **Decision rule:** Write the desired output for two real types and underline what varies.
+  - Predictable from source + painful to keep in sync → **source generator**
+  - Depends on deployment config → **startup wiring** (like the pipeline)
+  - Only a handful of static entries → **ship the hand-written code**
+
+---
+
+## Closing Checklist (Before Reaching for Another Language)
+
+Ask these three questions before spending a week micro-optimizing or proposing a rewrite:
+
+1. **Can this change close the gap?** Calculate the theoretical ceiling first. Individual 5–8% layer wins rarely solve an 18% deficit alone, *but compounding them across SDK, transport, and dispatch can*.
+2. **What do we already know — and when?** Size before writing, common cardinality before reaching for a dictionary, owner before copying, call shape before startup, handler pairs at compile time. Leave deployment decisions to runtime.
+3. **What would actually justify re-platforming?** A profile isolating a remaining runtime ceiling *after* fixing ownership and design, plus a prototype on the target stack meeting the same contract, tail latency, and operational cost.
+
+> *If someone sketches a Rust rewrite that copies the message body once instead of three times, try that idea in C# first.*
+
+---
+
+## Bonus Deep Dives (Beyond the 50-Minute Talk)
+
+### Bonus A · Atomic Dual-ID Layout & Protecting the Contract
+
+- **PR:** [rabbitmq/rabbitmq-dotnet-client#1939](https://github.com/rabbitmq/rabbitmq-dotnet-client/pull/1939)
+- **Technique:** A timed-out RPC can match up to two 32-bit reply `ProtocolCommandId` values. Packing both into an overlapping 64-bit `RawValue` lets a writer publish and a reader take-and-clear the pair atomically with a single `Interlocked.Exchange`:
+
+```csharp
+[StructLayout(LayoutKind.Explicit)]
+private struct LastTimedOutCommandIds
+{
+    [FieldOffset(0)]
+    public ProtocolCommandId First;
+
+    [FieldOffset(sizeof(ProtocolCommandId))]
+    public ProtocolCommandId Second;
+
+    [FieldOffset(0)]
+    public long RawValue;
+}
+```
+
+```csharp
+// Publish on timeout
+Interlocked.Exchange(ref _lastTimedOutCommandIds, ids.RawValue);
+
+// Consume and clear on receipt
+long raw = Interlocked.Exchange(ref _lastTimedOutCommandIds, 0L);
+```
+
+- **Two separate decisions:** `[StructLayout(LayoutKind.Explicit)]` gives two views of the bits; `Interlocked.Exchange` provides thread safety.
+- **The hidden trap:** Replacing a queue with a single slot drops timeout A if timeout B happens before A's reply arrives. Always write the contract test (*time out A → time out B → deliver A's reply*) **before** benchmarking.
+- **Review rule:** *A faster implementation of a different contract makes for a very convincing benchmark.*
+
+---
+
+### Bonus B · Deterministic Zero-Scratch IDs Across Redelivery (`UUIDv8`)
+
+- **PR & source:** [Particular/NServiceBus.Transport.AzureServiceBus#1368](https://github.com/Particular/NServiceBus.Transport.AzureServiceBus/pull/1368) · [GuidHelper.cs](https://github.com/Particular/NServiceBus.Transport.AzureServiceBus/blob/master/src/Transport/GuidHelper.cs)
+- **Problem:** When a message arrives without a native ID or NServiceBus ID header and the broker redelivers it, `Guid.CreateVersion7(message.EnqueuedTime)` generates fresh random bits on every attempt.
+- **Fix:** Map two broker-stable values (`EnqueuedTime` and `SequenceNumber`) into 16 stack-allocated bytes with UUIDv8 version/variant bits and .NET 8's big-endian `Guid(ReadOnlySpan<byte>, bool)` constructor:
+
+```csharp
+public static Guid CreateVersion8(DateTimeOffset timestamp, long sequenceNumber)
+{
+    Span<byte> guidBytes = stackalloc byte[16];
+    BinaryPrimitives.WriteInt64BigEndian(guidBytes, timestamp.ToUnixTimeMilliseconds());
+    BinaryPrimitives.WriteInt64BigEndian(guidBytes[8..], sequenceNumber);
+    guidBytes[6] = (byte)(0x80 | (guidBytes[6] & 0xF));
+    guidBytes[8] = (byte)(0x80 | (guidBytes[8] & 0x3F));
+    return new Guid(guidBytes, bigEndian: true);
+}
+```
+
+- **Caveat:** Version and variant bits overwrite payload bits, so this is a practical transport-specific deterministic mapping, not a collision-free encoding of two full 64-bit integers.
+
+---
+
+## References
+
+- [Why would you optimize this code at all?](https://www.planetgeek.ch/2026/10/27/why-would-you-optimize-this-code-at-all/)
+- [Azure Service Bus: Earn the Redesign](https://www.planetgeek.ch/2026/05/22/azure-service-bus-earn-the-redesign/)
+- [Pipeline Prewired Invokers (Particular Blog)](https://particular.net/blog/pipeline-prewired-invokers)
+- [Particular/NServiceBus#6236](https://github.com/Particular/NServiceBus/pull/6236) — CombGuid `stackalloc` + `Span`
+- [Particular/NServiceBus.Persistence.Sql#2180](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2180), [#2184](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2184), [#2185](https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2185) — Bounded saga `ArrayPool<char>.Shared` + LOH cap → `StringBuilder` chunk overflow + `JsonTextReader` pooling
+- [Particular/NServiceBus.RabbitMQ#1411](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1411), [#1617](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1617), [#1842](https://github.com/Particular/NServiceBus.RabbitMQ/pull/1842) — Routing keys (`string.Create` → `BitOperations.Log2`)
+- [Azure/azure-sdk-for-net#31214](https://github.com/Azure/azure-sdk-for-net/pull/31214) — Pre-sized `MessageBody` segment copies
+- [Particular/NServiceBus#7631](https://github.com/Particular/NServiceBus/pull/7631), [#7636](https://github.com/Particular/NServiceBus/pull/7636) — Prewired pipeline invokers
+- [Particular/NServiceBus#7439](https://github.com/Particular/NServiceBus/pull/7439), [#7597](https://github.com/Particular/NServiceBus/pull/7597) — Explicit handler registration, source generator & interceptor
+- [rabbitmq/rabbitmq-dotnet-client#1939](https://github.com/rabbitmq/rabbitmq-dotnet-client/pull/1939) — Explicit-layout atomic command IDs
+- [Particular/NServiceBus#7823](https://github.com/Particular/NServiceBus/pull/7823) — `ContextBag` `[InlineArray]`
+- [Particular/NServiceBus.Transport.AzureServiceBus#1368](https://github.com/Particular/NServiceBus.Transport.AzureServiceBus/pull/1368) — Deterministic `UUIDv8` helper
