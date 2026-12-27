@@ -1,0 +1,173 @@
+import { accent, blue, white, muted, text, box, line, diagram, strip, sequence, code, frame } from './walkthrough.js';
+
+function orderMap(focus) {
+  const stages = ['Receive body', 'Dispatch', 'Saga ID', 'Delayed send'];
+  return diagram('One order through the worker. Saga creation and delayed delivery are optional.',
+    text(10, 72, 'One incoming order', muted) +
+    stages.map((stage, i) => {
+      const x = 10 + i * 421;
+      const color = i === focus ? accent : white;
+      return box(x, 195, 350, 142, color) + text(x + 175, 282, stage, color, 39, 'middle') +
+        (i < 3 ? text(x + 386, 282, '→', muted, 48, 'middle') : '') +
+        text(x + 175, 411, ['SDK', 'Pipeline', 'New saga only', 'If delayed'][i], muted, 33, 'middle');
+    }).join(''));
+}
+
+export const orderStep = (focus, title, note) => frame(title, orderMap(focus), note);
+
+function guidBytes() {
+  return diagram('SQL-ordered GUID: 10 original bytes, two day bytes and four time bytes',
+    sequence(16, i => {
+      const x = 26 + i * 100;
+      const color = i < 10 ? blue : i < 12 ? accent : white;
+      return text(x + 43, 155, i, muted, 30, 'middle') + box(x, 193, 86, 102, color, i < 10 ? blue : 'none');
+    }) + text(519, 380, 'Original GUID', white, 42, 'middle') + text(1119, 380, 'Days', accent, 42, 'middle') +
+    text(1419, 380, 'Time of day', white, 42, 'middle'));
+}
+
+const optimized = `var guid = Guid.NewGuid();
+var now = DateTime.UtcNow;
+var days = new TimeSpan(now.Ticks - BaseDateTicks);
+var ticks = (long)(now.TimeOfDay.TotalMilliseconds / 3.333333);
+Span<byte> bytes = stackalloc byte[16];
+guid.TryWriteBytes(bytes);
+BinaryPrimitives.WriteUInt16BigEndian(bytes[10..], unchecked((ushort)days.Days));
+BinaryPrimitives.WriteUInt32BigEndian(bytes[12..], (uint)ticks);
+return new Guid(bytes);`;
+
+const signature = `static string BuildKey(int delayInSeconds, string address,
+                       out int startingDelayLevel)`;
+const finalKey = `${signature}
+{
+    var delay = Math.Max(0, delayInSeconds);
+    startingDelayLevel = BitOperations.Log2((uint)delay);
+    var prefix = 2 * (MaxLevel + 1);
+    return string.Create(prefix + address.Length, (delay, address), static (s, a) => {
+        for (int level = MaxLevel, i = 0; level >= 0; level--) {
+            s[i++] = ((a.delay >> level) & 1) != 0 ? '1' : '0';
+            s[i++] = '.';
+        }
+        a.address.AsSpan().CopyTo(s[^a.address.Length..]);
+    });
+}`;
+
+function slots(count) {
+  return diagram('Eight inline key/value slots. The ninth entry goes into the dictionary.',
+    sequence(8, i => box(15 + 157 * i, 45, 138, 92, blue, i < count ? blue : 'none') +
+      text(84 + 157 * i, 104, i < count ? 'K/V' : i, white, 30, 'middle')) +
+    text(1285, 102, count > 8 ? '→ Dictionary' : 'stash: null', count > 8 ? accent : muted, 35), 160);
+}
+
+export const hotPath = {
+  core(original) {
+    const orders = count => diagram('CPU slices interleaved on one core', text(300, 55, 'CPU', accent, 32) +
+      sequence(count, i => {
+        const x = 300 + 200 * i, y = 90 + i * 140;
+        return text(10, y + 53, `Order ${i + 1}`) + box(x, y, 194, 80, i ? blue : accent, i ? blue : accent) +
+          line(x + 200, y + 40, x + 600, y + 40, muted, true) + text(x + 400, y + 22, 'I/O wait', muted, 30, 'middle') +
+          box(x + 600, y, 194, 80, blue, blue);
+      }) + line(300, 490, 1540, 490) + text(1540, 550, 'Time →', muted, 30, 'end'));
+    return [frame('What does the core do while we wait?', orders(1), 'Trace one order. Let the audience spot the idle gap.'),
+      frame('The next order fills the gap', orders(3), original.note, original.caption),
+      orderStep(1, 'What runs in those CPU slices?', 'Follow one order. Not every order starts a saga or schedules a message.')];
+  },
+  allocations(original, source) {
+    const view = lines => code(source, lines, 'CombGuid.cs', true);
+    return [orderStep(2, 'This order starts a saga', 'A saga is persistent workflow state. It needs an ID that sorts correctly in SQL Server.'),
+      frame('Count the temporary arrays', view(''), 'Read the original implementation before counting. Give the room a moment.'),
+      frame('One array for the GUID', view('1'), 'ToByteArray gives the caller a fresh array.'),
+      frame('Two more for the timestamp', view('5-7'), original.note, original.caption),
+      frame('Where do those bytes end up?', view('8-11'), 'Follow the final two bytes of days and four bytes of time.'),
+      frame('Only six bytes change', guidBytes(), 'We have to preserve these offsets and byte order.', 'SQL Server gives the trailing bytes particular weight when sorting GUIDs.')];
+  },
+  guid(original) {
+    const view = lines => code(optimized, lines, 'CombGuid · modern .NET, simplified', true);
+    return [frame('Give the GUID somewhere to write', view('5-6'), 'A GUID always fits in the 16-byte span. No temporary array needed.'),
+      frame('Write the low bytes in place', view('7-8'), 'Write the low 16 bits of the day count and the low 32 bits of the time directly in big-endian order.'),
+      frame('The complete write', view(''), 'Compare with the original: no GetBytes, Reverse or Array.Copy.'),
+      frame('Same input, same 16 bytes', guidBytes(), 'The layout is the contract. Now deal with the older target.'),
+      { ...original, title: 'What about .NET Framework?' }];
+  },
+  pool(original) {
+    const states = ['A typical save', 'One enormous save', 'The next small save'];
+    const writer = count => diagram('The pool retains a large buffer after a single outlier', sequence(count, i => {
+      const y = 58 + 173 * i, width = i ? 1110 : 290;
+      return text(0, y + 60, states[i], white, 35) + box(490, y, width, 94, muted) +
+        box(500, y + 10, i === 1 ? 1090 : 135, 74, blue, blue) +
+        (i === 2 ? text(690, y + 60, 'Unused capacity stays in the pool', accent, 34) : '');
+    }));
+    return [frame('What does the writer keep?', writer(1), 'Blue is the JSON. The outline is the writer’s capacity.'),
+      frame('One outlier grows the buffer', writer(2), 'The old pool retained the writer and its backing array.'),
+      frame('A small save inherits the giant buffer', writer(3), 'SqlClient copied the full array, even when Size was much smaller.'),
+      frame('201 characters. A 4.2 MB copy.', diagram('The old SQL parameter path copied unused capacity too',
+        text(20, 108, 'JSON length', muted) + text(20, 200, '201 chars', white, 68) +
+        text(550, 203, '→', muted, 75) + text(790, 108, 'Array copied by SqlClient', muted) + text(790, 200, '4.2 MB', accent, 68) +
+        line(20, 301, 1590, 301) + text(20, 405, 'First fix: pass the exact string.') + text(20, 490, 'Keep writers only up to 32K characters.')),
+        'Separate the first fix from the subsequent bounded shared rentals.', '<a href="https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2180">SQL Persistence #2180</a> · Original writer pool'), original];
+  },
+  routing(original) {
+    const route = diagram('Delay 13 seconds by waiting at levels 3, 2 and 0', sequence(4, i => {
+      const x = i * 409, wait = i !== 2;
+      return text(x + 175, 93, `Level ${3 - i}`, muted, 34, 'middle') + box(x + 15, 145, 320, 140, wait ? blue : muted, wait ? blue : 'none') +
+        text(x + 175, 232, wait ? `Wait ${8 >> i}s` : 'Skip 2s', white, 38, 'middle') +
+        (i < 3 ? text(x + 372, 230, '→', muted, 47, 'middle') : '') + text(x + 175, 395, wait ? 1 : 0, wait ? white : muted, 60, 'middle');
+    }) + text(820, 530, '8 + 4 + 1 = 13 seconds', accent, 45, 'middle'));
+    return [orderStep(3, 'This order needs a delayed message', 'Zoom into the RabbitMQ transport. The destination is orders.'),
+      frame('How do we wait 13 seconds?', route, 'Walk the low four levels. The transport writes a bit and a dot for each level.'), original,
+      frame('One call has to answer two questions', code(signature + ';', '2', 'Routing key · simplified signature') +
+        strip('return    …1.1.0.1.orders<br>out       <strong>?</strong>'), 'The caller needs the key and the level where routing begins.')];
+  },
+  key(original, source) {
+    const body = source;
+    return [frame('Write directly into the final string', code(body, '', 'Routing key · string only', true), 'Read the callback as a whole. Notice that the state only carries the delay and address.'),
+      frame(original.title, code(body, '1-2', 'Routing key · string only', true), original.note, 'return: …1.1.0.1.orders &nbsp; · &nbsp; out: ?')];
+  },
+  pointer(original) {
+    return [{ ...original, body: original.body + strip('return    …1.1.0.1.orders<br>out       <strong>?</strong>'), caption: '' }];
+  },
+  callback(original) {
+    return [{ ...original, body: original.body + strip('return    …1.1.0.1.orders<br>out       <strong>3</strong>'), caption: '' },
+      frame('What keeps that pointer valid?', code(`fixed (int* p = &startingDelayLevel)
+{
+    // string.Create invokes the callback here.
+    return string.Create(length, (delay, address, (nint)p), Write);
+}`, '3-4', 'Synchronous callback · simplified', true) + strip('The callback must finish <strong>before we leave fixed</strong>.'), 'The callback cannot save the address for later.')];
+  },
+  independent(original) {
+    return [frame('Which inputs does each answer need?', diagram('Delay determines the level. Delay and address determine the key.',
+      text(20, 154, 'delayInSeconds') + text(20, 443, 'address') + line(390, 140, 1000, 140, accent) +
+      line(570, 140, 940, 420) + line(390, 430, 1000, 430) + text(1000, 154, '→ startingDelayLevel', accent) + text(1000, 443, '→ routingKey')),
+      'The starting level never depended on the string. Compute it before the callback.'), original,
+      frame('Two answers, no pointer', code(finalKey, '', 'Routing key · simplified', true), 'Read the complete implementation. The callback only writes characters.')];
+  },
+  bag(original) {
+    const graph = count => diagram('A bag allocates a dictionary, buckets and entries on first write', sequence(count, i => {
+      const y = 32 + i * 135;
+      return text(10, y + 60, `Bag ${i + 1}`) + text(190, y + 60, '→') + box(280, y, 420, 90, blue, blue) +
+        text(490, y + 59, 'Dictionary', white, 36, 'middle') + text(750, y + 60, '→') + box(856, y, 320, 90, muted) +
+        text(1016, y + 59, 'buckets[]', white, 34, 'middle') + box(1220, y, 370, 90, muted) + text(1405, y + 59, 'entries[]', white, 34, 'middle');
+    }));
+    return [orderStep(1, 'What travels with an order?', 'The pipeline passes context through its stages.'),
+      frame('A bag holds per-stage state', code('context.Extensions.Set(activity);\ncontext.Extensions.Set(transaction);', '', 'Example · context extensions'), 'These are example entries, not two new bags.'),
+      frame('The first write creates three objects', graph(1), 'The original stash was a lazy dictionary. An untouched bag allocated no dictionary.'),
+      frame('Each written bag pays again', graph(4), 'Illustration only. Not every context gets an entry.', 'If all four bags get a first write, that’s four dictionaries and eight arrays.'), original];
+  },
+  inline(original, source) {
+    return [frame('Eight slots, even when empty', diagram('Each slot has a key and a value reference',
+      sequence(8, i => box(15 + i * 202, 100, 180, 166, blue) + text(105 + i * 202, 165, 'Key', muted, 33, 'middle') + text(105 + i * 202, 227, 'Value', muted, 33, 'middle')) +
+      text(820, 420, '8 × 2 references × 8 bytes = 128 bytes', accent, 48, 'middle')), 'On a 64-bit runtime. Eight leaves room for user code. Measure how many bags stay empty.'),
+      frame(original.title, code(source.replaceAll('\n\n', '\n'), '3-5', 'ContextBag.cs', true) + slots(2), original.note)];
+  },
+  overflow(original, source) {
+    return [2, 9].map(count => frame(count === 2 ? 'Two entries stay inside the bag' : original.title,
+      code(source, count === 2 ? '3' : '7', 'ContextBag.cs', true) + slots(count), count === 2 ? 'After checking for an existing key, fill the next slot.' : original.note));
+  },
+  lookup(original) {
+    return [frame('What would you rather maintain?', code(`for (var i = 0; i < count; i++)
+    if (slots[i].Key == key) return slots[i].Value;`, '', 'Inline array · lookup excerpt') +
+      code(`if (slot0.Key == key) return slot0.Value;
+if (slot1.Key == key) return slot1.Value;
+if (slot2.Key == key) return slot2.Value;
+if (slot3.Key == key) return slot3.Value;`, '', 'Four slots · unrolled excerpt'), 'Repeat this choice for removal, merging and clearing. Then reveal the measured difference.'), original];
+  },
+};

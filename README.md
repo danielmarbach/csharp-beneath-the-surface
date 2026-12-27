@@ -56,7 +56,7 @@ Navigation is linear: left/right (or a presenter clicker) walks through every sl
 
 Content slides get a running head with the slide counter and a breadcrumb: the current chapter plus the slide's `data-crumb`. Turn the counter off with `data-slide-counter="off"` on `.slides`. Underline one heading phrase with `<u>` to mark the slide's focus. Mark missing evidence with `<span class="pill pending">`.
 
-To step through code, duplicate the slide with a new `data-line-numbers` range and `data-transition="none"`, so the PDF keeps every step.
+For a simple code reveal, duplicate the slide with a new `data-line-numbers` range and `data-transition="none"`. For longer sequences, `data-walk` selects a function in `src/hot-path.js`, `src/ownership.js`, `src/startup.js` or `src/queue.js`. Each function returns a series of frames. `src/walkthrough.js` turns those frames into slides before numbering, so the clicker and PDF follow the same steps. Timing and edition come from the original section.
 
 ## Publishing
 

@@ -49,6 +49,31 @@
   padding: 150px var(--pad-x) 0;
 }
 
+.reveal .anchor-strip {
+  margin-top: 32px;
+  font: 500 36px/1.45 var(--font-mono);
+  color: var(--text);
+  white-space: pre;
+}
+
+.reveal .anchor-strip strong { color: var(--accent); }
+.reveal [data-walk] .code-card + .drawing { margin-top: 24px; }
+.reveal [data-walk] .source { font-size: 30px; }
+.reveal [data-walk] .code-card + .code-card { margin-top: 24px; }
+.reveal [data-walk] .anchor-strip + .code-card { margin-top: 24px; }
+
+.reveal .omit-search tr:nth-child(-n+3) .hljs-ln-code,
+.reveal .omit-search tr:last-child .hljs-ln-code,
+.reveal .omit-contract tr:nth-child(n+4):nth-child(-n+7) .hljs-ln-code,
+.reveal .omit-contract tr:nth-child(9) .hljs-ln-code {
+  text-decoration: line-through 4px var(--text);
+}
+
+.reveal :is(.skip-search, .omit-contract) tr:nth-child(-n+3),
+.reveal :is(.skip-search, .omit-contract) tr:last-child {
+  visibility: hidden;
+}
+
 /* ---------- Type ---------- */
 
 .reveal h1,

@@ -27,20 +27,14 @@
           <aside class="notes">Open on the Monday queue. Ask what got faster before revealing the benchmark.</aside>
         </section>
 
-        <section data-crumb="Monday morning" data-time="00–05" data-extended="00–05">
+        <section data-walk="baseline" data-crumb="Monday morning" data-time="00–05" data-extended="00–05">
           <h2>We kept up yesterday.</h2>
-          <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="Orders per second: 10,000 arriving and 9,000 completing">
-            <path d="M210 40 L210 490" fill="none" stroke="#9fb6cc" stroke-width="6"/><path d="M210 490 L1580 490" fill="none" stroke="#9fb6cc" stroke-width="6"/><text x="170" y="103" font-size="36" fill="#9fb6cc" text-anchor="end">11000</text><text x="170" y="258" font-size="36" fill="#9fb6cc" text-anchor="end">10000</text><text x="170" y="413" font-size="36" fill="#9fb6cc" text-anchor="end">9000</text><path d="M210 245 L1580 245" fill="none" stroke="#e8eef4" stroke-width="6"/><text x="1240" y="215" font-size="38" fill="#e8eef4" text-anchor="start">Arriving</text><path d="M210 400 L1580 400" fill="none" stroke="#ffa94d" stroke-width="6"/><text x="255" y="367" font-size="38" fill="#ffa94d" text-anchor="start">Completing</text><text x="210" y="550" font-size="30" fill="#9fb6cc" text-anchor="start">Orders/s</text><text x="1580" y="550" font-size="30" fill="#9fb6cc" text-anchor="end">Time →</text>
-          </svg>
           <div class="source">Same hardware and order mix. The broker and database still have headroom.</div>
           <aside class="notes">“It's Monday morning. Our customers are placing 10,000 orders a second. We're processing 9,000. Yesterday we could keep up. Today, every minute we spend arguing about what to do, another 60,000 orders pile up.”<br>“If you showed me that graph on Monday morning and I opened up the GUID generator, I'd hope somebody would take the keyboard away from me. I'd start with I/O: cut redundant database calls, batch broker sends where latency allows.”<br>Give the room the part of the story that usually gets left out. In this scenario, 9,000 is where we land after that work. The database and broker still have headroom. Under load, the workers are pinning every CPU core.</aside>
         </section>
 
-        <section data-crumb="One busy core" data-time="00–05" data-extended="00–05">
+        <section data-walk="core" data-crumb="One busy core" data-time="00–05" data-extended="00–05">
           <h2>Where does the CPU time go?</h2>
-          <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="Three orders share one core while waiting for I/O">
-            <text x="20" y="134" font-size="38" fill="#e8eef4" text-anchor="start">Order 1</text><rect x="300" y="85" width="165" height="70" stroke="#ffa94d" fill="#ffa94d" stroke-width="4" rx="8"/><path d="M470 120 L980 120" fill="none" stroke="#9fb6cc" stroke-width="6" stroke-dasharray="18 16"/><text x="715" y="105" font-size="30" fill="#9fb6cc" text-anchor="middle">I/O wait</text><rect x="980" y="85" width="165" height="70" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><text x="20" y="269" font-size="38" fill="#e8eef4" text-anchor="start">Order 2</text><rect x="470" y="220" width="165" height="70" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><path d="M640 255 L1150 255" fill="none" stroke="#9fb6cc" stroke-width="6" stroke-dasharray="18 16"/><text x="885" y="240" font-size="30" fill="#9fb6cc" text-anchor="middle">I/O wait</text><rect x="1150" y="220" width="165" height="70" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><text x="20" y="404" font-size="38" fill="#e8eef4" text-anchor="start">Order 3</text><rect x="640" y="355" width="165" height="70" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><path d="M810 390 L1320 390" fill="none" stroke="#9fb6cc" stroke-width="6" stroke-dasharray="18 16"/><text x="1055" y="375" font-size="30" fill="#9fb6cc" text-anchor="middle">I/O wait</text><rect x="1320" y="355" width="165" height="70" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><text x="300" y="50" font-size="30" fill="#9fb6cc" text-anchor="start">CPU</text><path d="M300 490 L1510 490" fill="none" stroke="#9fb6cc" stroke-width="6"/><text x="1510" y="550" font-size="30" fill="#9fb6cc" text-anchor="end">Time →</text>
-          </svg>
           <div class="source">One order spends most of its time waiting. Enough orders in flight can saturate every core.</div>
           <aside class="notes">“Trace a single order and it still spends most of its time waiting on I/O. While it waits, what is the worker doing?”<br>Draw a second order in the gap, then a third. With enough orders in flight, the CPU slices between waits saturate every core. Zoom into those slices: the SDK copies a body, the transport builds a routing key, the pipeline invokes a handler. Each looks tiny alone. They all draw from the same per-order CPU budget.</aside>
         </section>
@@ -77,7 +71,7 @@
           <aside class="notes">Suppose every order starts a saga, a piece of persistent workflow state. We need an ID for it. Show the original NServiceBus CombGuid code and count the arrays as they appear. Only the Guid leaves the method.</aside>
         </section>
 
-        <section data-crumb="CombGuid.cs" data-time="05–12" data-extended="05–12">
+        <section data-walk="allocations" data-crumb="CombGuid.cs" data-time="05–12" data-extended="05–12">
           <h2>Count the temporary arrays</h2>
           <div class="code-card wide dense" data-file="CombGuid.cs"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="5-7">var guidArray = Guid.NewGuid().ToByteArray();
 var now = DateTime.UtcNow;
@@ -109,7 +103,7 @@ Fill(scratch);</code></pre></div>
           <aside class="notes">Before touching the write, compare three ways to get scratch space. Same consumer, different ownership obligations:<br>- Larger, reused buffers with a clear return boundary → measure ArrayPool&lt;T&gt; (and remember: rentals can be larger than requested and hold stale bytes).<br>- Tiny synchronous scratch that never escapes the method → stackalloc skips both the heap allocation and the obligation to return anything.</aside>
         </section>
 
-        <section data-crumb="CombGuid.cs" data-time="05–12" data-extended="05–12">
+        <section data-walk="guid" data-crumb="CombGuid.cs" data-time="05–12" data-extended="05–12">
           <h2>Give the GUID somewhere to write</h2>
           <div class="code-card wide" data-file="CombGuid.cs"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="3-7">var newGuid = inputGuid;
 Span&lt;byte&gt; guidArray = stackalloc byte[16];
@@ -125,7 +119,7 @@ if (!MemoryMarshal.TryWrite(guidArray, ref newGuid))
         </section>
 
         <section data-crumb="CombGuid.cs" data-time="05–12" data-extended="05–12">
-          <h2>Keep the byte layout</h2>
+          <h2>How the PR wrote the day bytes</h2>
           <div class="code-card wide dense" data-file="CombGuid.cs"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="2-3">Span&lt;byte&gt; daysArray = stackalloc byte[sizeof(int)];
 BinaryPrimitives.WriteInt32BigEndian(daysArray, days.Days);
 daysArray.Slice(daysArray.Length - 2).CopyTo(guidArray.Slice(10, 2));</code></pre></div>
@@ -149,7 +143,7 @@ daysArray.Slice(daysArray.Length - 2).CopyTo(guidArray.Slice(10, 2));</code></pr
           <aside class="notes">Now keep the same saga, and look at its JSON data. “We skipped ArrayPool for a 16-byte ID. Does that mean *never pool*? No. Does a bigger payload mean *always pool*? Also no.”<br>- In SqlPersistence #2180, an untrimmed static writer pool kept a giant saga's char[] alive forever — and SqlClient copied the entire array regardless of Size, turning a 201-char saga save into 4.2 MB and OOMs. The immediate fix passed an exact string and capped pooled writers at 32K chars (64 KiB) to stay off the Large Object Heap (85,000 B).<br>- In SqlPersistence #2184, switching to ArrayPool&lt;char&gt;.Shared (PooledCharTextWriter) changed the rules because the shared pool trims idle arrays ~60s after a Gen2 GC — so we didn't need the 32K LOH cap for a static cache anymore. Yet pooling *without* a ceiling still OOM'd under a 256 MiB heap limit during a giant save, because every intermediate grown array stayed referenced in the pool. So above 1M chars, it stops pooling, moves to StringBuilder in 8,000-char chunks, and clears returned buffers (clearArray: true) so saga data never leaks to the next renter:</aside>
         </section>
 
-        <section data-crumb="PooledCharTextWriter" data-time="05–12" data-extended="05–12">
+        <section data-walk="pool" data-crumb="PooledCharTextWriter" data-time="05–12" data-extended="05–12">
           <h2>Put a ceiling on the rental</h2>
           <div class="code-card wide dense" data-file="PooledCharTextWriter"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="2-6">var required = (long)length + count;
 if (required &gt; MaxPooledSize) // 1M chars
@@ -183,7 +177,7 @@ ArrayPool&lt;char&gt;.Shared.Return(oldBuffer, clearArray: true);</code></pre></
           <aside class="notes">Stick to one example all the way through: delay a message by 13 seconds. Draw 8 + 4 + 1, then the low four levels of the routing key: …1.1.0.1.orders. We also need the level to start at: 3. That's all the RabbitMQ delayed-delivery topology the room needs.</aside>
         </section>
 
-        <section data-crumb="RabbitMQ" data-time="12–18" data-extended="12–19">
+        <section data-walk="routing" data-crumb="RabbitMQ" data-time="12–18" data-extended="12–19">
           <h2>Delay a message by 13 seconds</h2>
           <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="13 seconds is 8 + 4 + 1. The highest set bit is level 3.">
             <text x="285" y="95" font-size="38" fill="#9fb6cc" text-anchor="middle">8s</text><rect x="190" y="145" width="190" height="140" stroke="#e8eef4" fill="none" stroke-width="4" rx="8"/><text x="285" y="245" font-size="78" fill="#e8eef4" text-anchor="middle">1</text><text x="285" y="350" font-size="30" fill="#e8eef4" text-anchor="middle">Level 3</text><text x="520" y="95" font-size="38" fill="#9fb6cc" text-anchor="middle">4s</text><rect x="425" y="145" width="190" height="140" stroke="#e8eef4" fill="none" stroke-width="4" rx="8"/><text x="520" y="245" font-size="78" fill="#e8eef4" text-anchor="middle">1</text><text x="520" y="350" font-size="30" fill="#e8eef4" text-anchor="middle">Level 2</text><text x="755" y="95" font-size="38" fill="#9fb6cc" text-anchor="middle">2s</text><rect x="660" y="145" width="190" height="140" stroke="#e8eef4" fill="none" stroke-width="4" rx="8"/><text x="755" y="245" font-size="78" fill="#e8eef4" text-anchor="middle">0</text><text x="755" y="350" font-size="30" fill="#e8eef4" text-anchor="middle">Level 1</text><text x="990" y="95" font-size="38" fill="#9fb6cc" text-anchor="middle">1s</text><rect x="895" y="145" width="190" height="140" stroke="#e8eef4" fill="none" stroke-width="4" rx="8"/><text x="990" y="245" font-size="78" fill="#e8eef4" text-anchor="middle">1</text><text x="990" y="350" font-size="30" fill="#e8eef4" text-anchor="middle">Level 0</text><text x="190" y="490" font-size="50" fill="#e8eef4" text-anchor="start">…1.1.0.1.orders</text><text x="1150" y="236" font-size="50" fill="#9fb6cc" text-anchor="start">Start: ?</text>
@@ -206,7 +200,7 @@ return sb.ToString();</code></pre></div>
           <aside class="notes">Every level adds two characters and we already know address.Length. On modern .NET, string.Create hands us a writable Span&lt;char&gt; directly over the final string while it is being constructed. Watch the BitArray and StringBuilder disappear:</aside>
         </section>
 
-        <section data-crumb="Routing key" data-time="12–18" data-extended="12–19">
+        <section data-walk="key" data-crumb="Routing key" data-time="12–18" data-extended="12–19">
           <h2>We know the exact length</h2>
           <div class="code-card wide dense" data-file="Routing key"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="1-2">var length = 2 * (MaxLevel + 1) + address.Length;
 return string.Create(length, (delayInSeconds, address), static (span, state) =&gt;
@@ -214,8 +208,7 @@ return string.Create(length, (delayInSeconds, address), static (span, state) =&g
     var bits = new BitVector32(state.delayInSeconds);
     var mask = BitVector32.CreateMask();
     var index = 0;
-    for (var level = MaxLevel; level &gt;= 0; level--)
-    {
+    for (var level = MaxLevel; level &gt;= 0; level--) {
         span[index++] = bits[mask &lt;&lt; level] ? '1' : '0';
         span[index++] = '.';
     }
@@ -224,7 +217,7 @@ return string.Create(length, (delayInSeconds, address), static (span, state) =&g
           <aside class="notes">Every level adds two characters and we already know address.Length. On modern .NET, string.Create hands us a writable Span&lt;char&gt; directly over the final string while it is being constructed. Watch the BitArray and StringBuilder disappear:<br>Now uncover the second output. “While we're writing the string, we'll spot the first set bit anyway. We might as well remember which level that was. How hard can that be?”</aside>
         </section>
 
-        <section data-crumb="Routing key" data-time="12–18" data-extended="12–19">
+        <section data-walk="pointer" data-crumb="Routing key" data-time="12–18" data-extended="12–19">
           <h2>Can we return the level too?</h2>
           <div class="code-card wide dense" data-file="Routing key"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="1-3">fixed (int* pinnedStartingDelayLevel = &amp;startingDelayLevel)
 {
@@ -236,7 +229,7 @@ return string.Create(length, (delayInSeconds, address), static (span, state) =&g
           <aside class="notes">The callback returns void, and a static lambda can't capture the method's out parameter (capturing a local would bring back a closure allocation). Here is what we actually merged:<br>Inside the static callback, we tracked the first set bit in a local and wrote it back through the pinned address after copying address:</aside>
         </section>
 
-        <section data-crumb="Inside the callback" data-time="12–18" data-extended="12–19">
+        <section data-walk="callback" data-crumb="Inside the callback" data-time="12–18" data-extended="12–19">
           <h2>Write through the pinned address</h2>
           <div class="code-card wide dense" data-file="Inside the callback"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="7">var flag = bitVector[mask &lt;&lt; level];
 if (startingDelayLevel == 0 &amp;&amp; flag)
@@ -277,7 +270,7 @@ Unsafe.Write(startingDelayLevelPtr.ToPointer(), startingDelayLevel);</code></pre
           <aside class="notes">Hide the code. Leave 13 → 3 on screen. “If I never asked you for the string, how would you compute the starting level?” Give the room a few seconds. It's the index of the highest set bit.</aside>
         </section>
 
-        <section data-crumb="Routing key" data-time="12–18" data-extended="12–19">
+        <section data-walk="independent" data-crumb="Routing key" data-time="12–18" data-extended="12–19">
           <h2>Delete the pointer</h2>
           <div class="code-card wide" data-file="Routing key"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="5">if (delayInSeconds &lt; 0)
 {
@@ -299,7 +292,7 @@ startingDelayLevel = BitOperations.Log2((uint)delayInSeconds);</code></pre></div
           <aside class="notes">Every step in NServiceBus carries a BehaviorContext — and every BehaviorContext *is* a ContextBag. One incoming order creates 4 of them; sending or replying creates up to 6 more.</aside>
         </section>
 
-        <section data-crumb="Traced cardinality" data-time="18–23" data-extended="19–25">
+        <section data-walk="bag" data-crumb="Traced cardinality" data-time="18–23" data-extended="19–25">
           <h2>Four bags per incoming order</h2>
           <table class="bench">
             <tr><th>Context</th><th class="num">Concurrent entries</th></tr>
@@ -321,7 +314,7 @@ startingDelayLevel = BitOperations.Log2((uint)delayInSeconds);</code></pre></div
           <aside class="notes">Name the broader pattern: frugal data structures (like WPF's FrugalList or small-buffer optimization). Built-in collections have to serve every workload. When you *know* your common cardinality is tiny, a custom hybrid structure optimizes for the common path and overflows only when needed.<br>Draw three states: an empty bag, two entries inline, and the ninth entry spilling to the dictionary. Reveal the storage with C# 12's [InlineArray]:<br>“Why eight if we saw two? We left room for user code. That room isn't free.” Each slot holds two references. On a 64-bit runtime that's 128 bytes of inline storage, even when empty. At 12 items every inline variant spills, and the Set times converge around 150–200 ns. Measure your own distribution before picking a capacity.</aside>
         </section>
 
-        <section data-crumb="ContextBag.cs" data-time="18–23" data-extended="19–25">
+        <section data-walk="inline" data-crumb="ContextBag.cs" data-time="18–23" data-extended="19–25">
           <h2>Give the slots a fixed home</h2>
           <div class="code-card wide dense" data-file="ContextBag.cs"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="3-7">const int InlineArrayLength = 8;
 
@@ -338,7 +331,7 @@ Dictionary&lt;string, object&gt;? stash;</code></pre></div>
           <aside class="notes">Name the broader pattern: frugal data structures (like WPF's FrugalList or small-buffer optimization). Built-in collections have to serve every workload. When you *know* your common cardinality is tiny, a custom hybrid structure optimizes for the common path and overflows only when needed.</aside>
         </section>
 
-        <section data-crumb="ContextBag.cs" data-time="18–23" data-extended="19–25">
+        <section data-walk="overflow" data-crumb="ContextBag.cs" data-time="18–23" data-extended="19–25">
           <h2>Only the ninth key needs a dictionary</h2>
           <div class="code-card wide" data-file="ContextBag.cs"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="7">if (count &lt; InlineArrayLength)
 {
@@ -363,7 +356,7 @@ else
           <aside class="notes">Reveal the variant benchmarks (Apple M3 Max, .NET 10). Compare the dictionary with the eight-slot design from #7823. Allocations include the benchmark bag.<br>“Why eight if we saw two? We left room for user code. That room isn't free.” Each slot holds two references. On a 64-bit runtime that's 128 bytes of inline storage, even when empty. At 12 items every inline variant spills, and the Set times converge around 150–200 ns. Measure your own distribution before picking a capacity.<br>For Get with four items, the manually unrolled four-slot version beat the eight-slot array (1.3 vs 3.1 ns). We chose the loop over duplicating checks in every method.</aside>
         </section>
 
-        <section data-crumb="Get · four items" data-time="18–23" data-extended="19–25">
+        <section data-walk="lookup" data-crumb="Get · four items" data-time="18–23" data-extended="19–25">
           <h2>Would you unroll the loop?</h2>
           <table class="bench">
             <tr><th>Implementation</th><th class="num">Read time</th></tr>
@@ -376,14 +369,14 @@ else
         </section>
 
         <section data-crumb="Synthetic stress test" data-time="18–23" data-extended="19–25">
-          <h2>22% fewer bytes. How much faster?</h2>
+          <h2>Four slots plus pooling: 22% fewer bytes</h2>
           <table class="bench">
             <tr><th>Four slots + pooling</th><th class="num">Baseline</th><th class="num">Experiment</th><th class="num">Change</th></tr>
             <tr><td>Allocated</td><td class="num">13.53 GB</td><td class="num">10.56 GB</td><td class="num">−22%</td></tr>
             <tr class="best"><td>Leaves/s</td><td class="num">136,354</td><td class="num">142,374</td><td class="num key">+4.4%</td></tr>
           </table>
           <div class="source">Separate experiment with four inline slots and pooling. Not a throughput result for InlineArray8.</div>
-          <aside class="notes">Change the scale. “In a separate synthetic stress test we tried four inline slots *plus pooling*. Allocated bytes fell 22%. How much more work got through? 4.4%.” Show 136,354 → 142,374 leaves/s. Keep the experiment label visible: this wasn't a throughput measurement of the eight-slot implementation.</aside>
+          <aside class="notes">Change the scale. “In a separate synthetic stress test we tried four inline slots *plus pooling*. Allocated bytes fell 22%. How much more work got through? 4.4%.” The harness measured 136,354 → 142,374 leaves/s. Keep the experiment label visible: this wasn't a throughput measurement of the eight-slot implementation.</aside>
         </section>
 
         <section data-only="60" data-extended="25–30" class="chapter-slide" data-short="Atomic layout">
@@ -391,7 +384,7 @@ else
           <aside class="notes">“We just shaped a custom struct around how many items a bag holds. Now take a custom struct shaped around *concurrency*: two values that must travel together because another thread cannot see them separately.”<br>Switch explicitly to RabbitMQ .NET client #1939. An RPC times out, yet its reply can still arrive later. One timed-out request can match up to two possible reply command IDs. Draw two 32-bit boxes, then draw one 64-bit box around both:</aside>
         </section>
 
-        <section data-crumb="RabbitMQ RPC" data-only="60" data-extended="25–30">
+        <section data-walk="pair" data-crumb="RabbitMQ RPC" data-only="60" data-extended="25–30">
           <h2>One timeout, two possible replies</h2>
           <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="Two 32-bit command IDs share one 64-bit word">
             <rect x="110" y="80" width="700" height="145" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="830" y="80" width="700" height="145" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><text x="460" y="170" font-size="44" fill="#e8eef4" text-anchor="middle">First · 32 bits</text><text x="1180" y="170" font-size="44" fill="#e8eef4" text-anchor="middle">Second · 32 bits</text><path d="M110 270 L110 330" fill="none" stroke="#9fb6cc" stroke-width="6"/><path d="M1530 270 L1530 330" fill="none" stroke="#9fb6cc" stroke-width="6"/><rect x="110" y="360" width="1420" height="130" stroke="#ffa94d" fill="none" stroke-width="4" rx="8"/><text x="820" y="443" font-size="50" fill="#ffa94d" text-anchor="middle">RawValue · 64 bits</text>
@@ -430,7 +423,7 @@ Interlocked.Exchange(ref _lastTimedOutCommandIds, ids.RawValue);</code></pre></d
           <aside class="notes">On timeout, publish the pair in one atomic write:<br>Ask which line makes this atomic. Explicit layout gives us two views of the same 64 bits; Interlocked.Exchange provides synchronization. Separate decisions.</aside>
         </section>
 
-        <section data-crumb="Late reply" data-only="60" data-extended="25–30">
+        <section data-walk="exchange" data-crumb="Late reply" data-only="60" data-extended="25–30">
           <h2>Take the pair and clear the slot</h2>
           <div class="code-card wide dense" data-file="Late reply"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="1">long raw = Interlocked.Exchange(ref _lastTimedOutCommandIds, 0L);
 if (raw == 0L)
@@ -445,14 +438,8 @@ return commandId == ids.First ||
           <aside class="notes">On receipt, take the pair and clear the slot in one operation:<br>Ask which line makes this atomic. Explicit layout gives us two views of the same 64 bits; Interlocked.Exchange provides synchronization. Separate decisions.</aside>
         </section>
 
-        <section data-crumb="Contract test" data-only="60" data-extended="25–30">
+        <section data-walk="history" data-crumb="Contract test" data-only="60" data-extended="25–30">
           <h2>A times out. B times out. A replies.</h2>
-          <table class="bench">
-            <tr><th>Event</th><th class="num">Queue</th><th class="num">Single slot</th></tr>
-            <tr><td>Timeout A</td><td class="num">A</td><td class="num">A</td></tr>
-            <tr><td>Timeout B</td><td class="num">A, B</td><td class="num">B</td></tr>
-            <tr class="best"><td>Late reply A</td><td class="num">A still recorded</td><td class="num key">A overwritten</td></tr>
-          </table>
           <div class="source">Decide which history you need before benchmarking.</div>
           <aside class="notes">Now put the old queue next to the single slot. What happens if timeout A and timeout B both happen before A's reply arrives? The second write overwrites the first. Packing relies on ID width, at most two alternatives, and 0 as a valid sentinel. No amount of struct layout turns a single slot into a queue.<br>Review test to demand: time out A, time out B, then deliver A's reply. Agree on the contract before benchmarking. A faster implementation of a different contract makes for a very convincing benchmark.<br>Return briefly to the Monday graph: “We went all the way down to packing two IDs into a single machine word. How many of our 10,000 orders/s even hit the timeout path? Let's look at something every single message pays for — the message body itself.”</aside>
         </section>
@@ -462,7 +449,7 @@ return commandId == ids.First ||
           <aside class="notes">Show two ordinary reads from the Azure Service Bus SDK. Logging inspects the body, then the handler reads it again.</aside>
         </section>
 
-        <section data-crumb="ServiceBusMessage" data-time="23–29" data-extended="30–36">
+        <section data-walk="body" data-crumb="ServiceBusMessage" data-time="23–29" data-extended="30–36">
           <h2>Logging reads it. The handler reads it.</h2>
           <div class="code-card wide" data-file="ServiceBusMessage"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="2">var first = message.Body;
 var second = message.Body;</code></pre></div>
@@ -489,7 +476,7 @@ var second = message.Body;</code></pre></div>
           <aside class="notes">Now draw the lifetime boundary where the AMQP library reclaims its buffers — just like returning that ArrayPool rental from CombGuid. If the app reads message.Body after that line, a span or wrapper over reclaimed memory is a bug.<br>- On send: the caller often already hands us a single segment they own. Copying it wastes CPU and memory.<br>- On receive: we *must* secure our own copy before AMQP takes its buffers back.<br>Every local fix inside the Body getter failed for the same reason: the getter didn't know where the bytes came from or how long they would live. That is the signal to stop micro-optimizing and redesign the type.</aside>
         </section>
 
-        <section data-crumb="MessageBody" data-time="23–29" data-extended="30–36">
+        <section data-walk="single" data-crumb="MessageBody" data-time="23–29" data-extended="30–36">
           <h2>One caller-owned segment</h2>
           <div class="code-card wide dense" data-file="MessageBody"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="2">public static MessageBody FromReadOnlyMemorySegment(ReadOnlyMemory&lt;byte&gt; segment)
     =&gt; new NonCopyingSingleSegmentMessageBody(segment);</code></pre></div>
@@ -497,7 +484,7 @@ var second = message.Body;</code></pre></div>
           <aside class="notes">Reveal the three factories one at a time, highlighting how the names encode ownership:</aside>
         </section>
 
-        <section data-crumb="MessageBody" data-time="23–29" data-extended="30–36">
+        <section data-walk="multiple" data-crumb="MessageBody" data-time="23–29" data-extended="30–36">
           <h2>Several caller-owned segments</h2>
           <div class="code-card wide" data-file="MessageBody"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="5">public static MessageBody FromReadOnlyMemorySegments(
     IEnumerable&lt;ReadOnlyMemory&lt;byte&gt;&gt; segments)
@@ -508,7 +495,7 @@ var second = message.Body;</code></pre></div>
           <aside class="notes">Now each path does only the work its lifetime requires: zero copy for a single caller-owned segment, deferred flattening when caller-owned segments arrive in pieces, eager copy before buffer release on receive.</aside>
         </section>
 
-        <section data-crumb="MessageBody" data-time="23–29" data-extended="30–36">
+        <section data-walk="receive" data-crumb="MessageBody" data-time="23–29" data-extended="30–36">
           <h2>Borrowed receive buffers</h2>
           <div class="code-card wide dense" data-file="MessageBody"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="2">public static MessageBody FromDataSegments(IEnumerable&lt;Data&gt; segments)
     =&gt; new EagerCopyingMessageBody(segments);</code></pre></div>
@@ -516,7 +503,7 @@ var second = message.Body;</code></pre></div>
           <aside class="notes">Now each path does only the work its lifetime requires: zero copy for a single caller-owned segment, deferred flattening when caller-owned segments arrive in pieces, eager copy before buffer release on receive.</aside>
         </section>
 
-        <section data-crumb="Receive path" data-time="23–29" data-extended="30–36">
+        <section data-walk="resize" data-crumb="Receive path" data-time="23–29" data-extended="30–36">
           <h2>Size the copy we have to keep</h2>
           <table class="bench">
             <tr><th>Segments</th><th class="num">Growing buffer</th><th class="num">Pre-sized buffer</th></tr>
@@ -524,7 +511,7 @@ var second = message.Body;</code></pre></div>
             <tr class="best"><td>16</td><td class="num">2,512 B</td><td class="num key">1,320 B</td></tr>
           </table>
           <div class="source"><a href="https://github.com/Azure/azure-sdk-for-net/pull/31214">Azure SDK #31214</a> · .NET 6 · This measures pre-sizing, not the zero-copy send path.</div>
-          <aside class="notes">Measure the copy we still have to keep. In Azure SDK #31214, a follow-up sized the destination buffer up front for bounded messages instead of growing on the fly. In the .NET 6 benchmark:<br>Same optimization, very different payoff depending on your payload shape — and note these numbers measure that follow-up, not the full redesign's zero-copy win on single-segment sends. Unlike 16-byte IDs, cutting body copies on every message *does* move a real service's CPU bar.</aside>
+          <aside class="notes">Measure the copy we still have to keep. In Azure SDK #31214, a follow-up sized the destination buffer up front for bounded messages instead of growing on the fly. In the .NET 6 benchmark:<br>Same optimization, very different payoff depending on your payload shape — and note these numbers measure that follow-up, not the full redesign's zero-copy win on single-segment sends. Check the payload distribution before predicting service-level savings.</aside>
         </section>
 
         <section data-crumb="Review question" data-time="23–29" data-extended="30–36" class="brand statement-slide" data-background-color="#3c6d9d">
@@ -537,11 +524,8 @@ var second = message.Body;</code></pre></div>
           <aside class="notes">Return to the Monday graph and draw the chain of behaviors every successful order passes through: logging → validation → order handler. Keep this diagram on screen into the next chapter.</aside>
         </section>
 
-        <section data-crumb="Steady state" data-time="29–37" data-extended="36–45">
+        <section data-walk="invoke" data-crumb="Steady state" data-time="29–37" data-extended="36–45">
           <h2>Follow one call to next()</h2>
-          <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="Logging then Validation then Order handler">
-            <rect x="30" y="170" width="450" height="185" stroke="#9fb6cc" fill="none" stroke-width="4" rx="8"/><text x="255" y="278" font-size="42" fill="#9fb6cc" text-anchor="middle">Logging</text><text x="535" y="278" font-size="60" fill="#e8eef4" text-anchor="middle">→</text><rect x="590" y="170" width="450" height="185" stroke="#ffa94d" fill="none" stroke-width="4" rx="8"/><text x="815" y="278" font-size="42" fill="#ffa94d" text-anchor="middle">Validation</text><text x="1095" y="278" font-size="60" fill="#e8eef4" text-anchor="middle">→</text><rect x="1150" y="170" width="450" height="185" stroke="#9fb6cc" fill="none" stroke-width="4" rx="8"/><text x="1375" y="278" font-size="42" fill="#9fb6cc" text-anchor="middle">Order handler</text>
-          </svg>
           <div class="source">Every successful order takes the same path. The payload changes. The wiring stays put.</div>
           <aside class="notes">Return to the Monday graph and draw the chain of behaviors every successful order passes through: logging → validation → order handler. Keep this diagram on screen into the next chapter.<br>Trace one next() call down the chain and back up. Trace the next order. The payload changes; the wiring stays identical.</aside>
         </section>
@@ -577,16 +561,7 @@ return lambdaExpression.CompileFast();</code></pre></div>
           <aside class="notes">Tell the nerd-sniping story. What actually sent us back to this code wasn't a microbenchmark — it was a request to support trimming and Native AOT. Put two questions beside CompileFast():<br>- Trimming: Can the publisher see which methods to keep when we look them up via reflection at runtime?<br>- Native AOT: When the app is compiled ahead of time, there is no JIT on the worker to compile that expression tree.<br>We still need users to configure their pipeline at startup (*logging before validation? disable one in prod?*). What we *already know* when each behavior is authored are its input and output types. Why emit code at startup to make a typed call we can write in C# today?</aside>
         </section>
 
-        <section data-crumb="Configuration" data-time="29–37" data-extended="36–45">
-          <h2>Build the chain backwards</h2>
-          <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="Logging then Validation then Order handler">
-            <rect x="30" y="170" width="450" height="185" stroke="#9fb6cc" fill="none" stroke-width="4" rx="8"/><text x="255" y="278" font-size="42" fill="#9fb6cc" text-anchor="middle">Logging</text><text x="535" y="278" font-size="60" fill="#e8eef4" text-anchor="middle">→</text><rect x="590" y="170" width="450" height="185" stroke="#9fb6cc" fill="none" stroke-width="4" rx="8"/><text x="815" y="278" font-size="42" fill="#9fb6cc" text-anchor="middle">Validation</text><text x="1095" y="278" font-size="60" fill="#e8eef4" text-anchor="middle">→</text><rect x="1150" y="170" width="450" height="185" stroke="#ffa94d" fill="none" stroke-width="4" rx="8"/><text x="1375" y="278" font-size="42" fill="#ffa94d" text-anchor="middle">Order handler</text>
-          </svg>
-          <div class="source">Start at the handler. Give validation its successor, then hand validation to logging.</div>
-          <aside class="notes">Walk the diagram right-to-left, handing each behavior its successor. Reveal the backwards walk:</aside>
-        </section>
-
-        <section data-crumb="Pipeline builder" data-time="29–37" data-extended="36–45">
+        <section data-walk="build" data-crumb="Pipeline builder" data-time="29–37" data-extended="36–45">
           <h2>The order can still change at startup</h2>
           <div class="code-card wide" data-file="Pipeline builder"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="4">InvokerNode? next = null;
 for (var i = behaviors.Length - 1; i &gt;= 0; i--)
@@ -598,7 +573,7 @@ return next!.Invoke;</code></pre></div>
           <aside class="notes">Walk the diagram right-to-left, handing each behavior its successor. Reveal the backwards walk:</aside>
         </section>
 
-        <section data-crumb="IBehavior&lt;TInContext, TOutContext&gt;" data-time="29–37" data-extended="36–45">
+        <section data-walk="typed" data-crumb="IBehavior&lt;TInContext, TOutContext&gt;" data-time="29–37" data-extended="36–45">
           <h2>Put the wiring on the interface</h2>
           <div class="code-card wide dense" data-file="IBehavior&lt;TInContext, TOutContext&gt;"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="6">InvokerNode IBehavior.CreateInvokerNode(InvokerNode? next)
 {
@@ -619,7 +594,7 @@ return next!.Invoke;</code></pre></div>
           <aside class="notes">At the tail of the chain, CompletedNextCache&lt;TOutContext&gt; reuses a single cached delegate per context type. On every order, invoking a node is just a direct typed call:</aside>
         </section>
 
-        <section data-crumb="Depth 10" data-time="29–37" data-extended="36–45">
+        <section data-walk="cost" data-crumb="Depth 10" data-time="29–37" data-extended="36–45">
           <h2>Two very different speedups</h2>
           <table class="bench">
             <tr><th>Operation</th><th class="num">Expression trees</th><th class="num">Prewired</th></tr>
@@ -667,58 +642,30 @@ return next!.Invoke;</code></pre></div>
           <aside class="notes">“You just read two names off the screen: OrderCreatedHandler and OrderCreated. Now imagine making every fresh worker rediscover those two names by scanning every assembly at startup.”</aside>
         </section>
 
-        <section data-crumb="Startup scan · pseudocode" data-time="37–44" data-extended="45–53">
+        <section data-walk="scan" data-crumb="Startup scan · pseudocode" data-time="37–44" data-extended="45–53">
           <h2>Rediscover them on every cold start</h2>
-          <div class="code-card wide dense" data-file="Startup scan · pseudocode"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="1-2">foreach (var assembly in assemblies)
-foreach (var handler in assembly.GetTypes())
-{
-    foreach (var contract in handler.GetInterfaces())
-    {
-        if (!contract.IsGenericType ||
-            contract.GetGenericTypeDefinition() != typeof(IHandleMessages&lt;&gt;))
-            continue;
-
-        var message = contract.GetGenericArguments()[0];
-        Register(handler, message);
-    }
-}</code></pre></div>
           <aside class="notes">Keep the class visible above this simplified sketch of startup scanning (pseudocode, omitting filtering and error handling). Trace one match in ~20 seconds:<br>1. A runtime scan doesn't tell the trimmer which handlers to preserve — if the handler gets trimmed, how fast is the first order now?<br>2. Even if you preserve them, every cold instance repeats the scan for a handler set that shipped with the binary.</aside>
         </section>
 
-        <section data-crumb="Endpoint configuration" data-time="37–44" data-extended="45–53">
+        <section data-walk="explicit" data-crumb="Endpoint configuration" data-time="37–44" data-extended="45–53">
           <h2>Tell the library who</h2>
-          <div class="code-card wide" data-file="Endpoint configuration"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="1">configuration.AddHandler&lt;OrderCreatedHandler&gt;();</code></pre></div>
           <div class="source"><a href="https://github.com/Particular/NServiceBus/pull/7439">NServiceBus #7439</a> · Explicit registration removes the assembly search for this handler.</div>
           <aside class="notes">Step 1 — Tell the library *who*. Show the explicit API:<br>Cross out the two outer loops. Leave GetInterfaces() highlighted: we told the library *who*, not *what they handle*.</aside>
         </section>
 
-        <section data-crumb="Remaining discovery · pseudocode" data-time="37–44" data-extended="45–53">
+        <section data-walk="contract" data-crumb="Remaining discovery · pseudocode" data-time="37–44" data-extended="45–53">
           <h2>What messages does it handle?</h2>
-          <div class="code-card wide dense" data-file="Remaining discovery · pseudocode"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="2">var handler = typeof(OrderCreatedHandler);
-foreach (var contract in handler.GetInterfaces())
-{
-    if (!contract.IsGenericType ||
-        contract.GetGenericTypeDefinition() != typeof(IHandleMessages&lt;&gt;))
-        continue;
-
-    var message = contract.GetGenericArguments()[0];
-    Register(handler, message);
-}</code></pre></div>
           <div class="source">GetInterfaces() still has work to do.</div>
           <aside class="notes">Cross out the two outer loops. Leave GetInterfaces() highlighted: we told the library *who*, not *what they handle*.</aside>
         </section>
 
-        <section data-crumb="Internal registration" data-time="37–44" data-extended="45–53">
+        <section data-walk="manual" data-crumb="Internal registration" data-time="37–44" data-extended="45–53">
           <h2>Write the desired output first</h2>
-          <div class="code-card wide dense" data-file="Internal registration"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="1-2">messageHandlerRegistry
-    .AddMessageHandlerForMessage&lt;OrderCreatedHandler, OrderCreated&gt;();
-messageMetadataRegistry
-    .RegisterMessageTypeWithHierarchy(typeof(OrderCreated), []);</code></pre></div>
           <div class="source">One handler, one message, no base types. What changes when a second contract appears?</div>
           <aside class="notes">Step 2 — Write the boring registration by hand. Inside the library, for a simple message with no base types, the registration is just two lines (internal calls, not a proposed public API):<br>“For one handler, I'd stop right here. Don't build a source generator for two lines. Now add a second IHandleMessages&lt;T&gt; to the class, or give OrderCreated a base type. Who keeps the registration in sync?”</aside>
         </section>
 
-        <section data-crumb="Generated registration" data-time="37–44" data-extended="45–53">
+        <section data-walk="generated" data-crumb="Generated registration" data-time="37–44" data-extended="45–53">
           <h2>Let the compiler keep the pair in sync</h2>
           <div class="code-card wide dense" data-file="Generated registration"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="7">[Handler]
 public class OrderCreatedHandler : IHandleMessages&lt;OrderCreated&gt;
@@ -731,14 +678,13 @@ configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler();</code></pr
           <aside class="notes">Step 3 — Let the compiler write the boring code. Mark the handler with [Handler]. The generator emits a direct method whose body is those exact two lines:<br>Cross out GetInterfaces(). Discovery is gone from startup and every type reference is now statically visible to the trimmer.</aside>
         </section>
 
-        <section data-crumb="Call site" data-time="37–44" data-extended="45–53">
+        <section data-walk="caller" data-crumb="Call site" data-time="37–44" data-extended="45–53">
           <h2>Can callers keep the original syntax?</h2>
-          <div class="code-card wide" data-file="Call site"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="1">configuration.AddHandler&lt;OrderCreatedHandler&gt;();</code></pre></div>
           <div class="source">The direct generated method already solves discovery. This is an ergonomics choice.</div>
           <aside class="notes">Step 4 — Keep the original call shape (optional tradeoff: interceptors). “We already solved discovery. So why show an interceptor?” Put configuration.AddHandler&lt;OrderCreatedHandler&gt;() beside the generated call. If you want callers to keep writing the familiar generic call and still hit the generated registration, an interceptor redirects that exact call site at compile time *(adapted to our example, location payload omitted; note the C# 14 extension(...) block keeping the receiver syntax)*:</aside>
         </section>
 
-        <section data-crumb="Generated interceptor · excerpt" data-time="37–44" data-extended="45–53">
+        <section data-walk="intercept" data-crumb="Generated interceptor · excerpt" data-time="37–44" data-extended="45–53">
           <h2>Redirect this call at compile time</h2>
           <div class="code-card wide dense" data-file="Generated interceptor · excerpt"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="3-4">extension (EndpointConfiguration endpointConfiguration)
 {
@@ -791,11 +737,8 @@ configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler();</code></pr
           <aside class="notes">“Which of these happens on every order? Which only on delayed messages? Which once at startup? So how many orders a second can our service process now?”<br>We still only know 9,000 — library microbenchmarks aren't a service load test. Flip the question around:</aside>
         </section>
 
-        <section data-crumb="Monday morning" data-time="44–50" data-extended="53–60">
+        <section data-walk="backlog" data-crumb="Monday morning" data-time="44–50" data-extended="53–60">
           <h2>Ten minutes later: 600,000 waiting</h2>
-          <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="Orders per second: 10,000 arriving and 9,000 completing">
-            <path d="M210 40 L210 490" fill="none" stroke="#9fb6cc" stroke-width="6"/><path d="M210 490 L1580 490" fill="none" stroke="#9fb6cc" stroke-width="6"/><text x="170" y="103" font-size="36" fill="#9fb6cc" text-anchor="end">11000</text><text x="170" y="258" font-size="36" fill="#9fb6cc" text-anchor="end">10000</text><text x="170" y="413" font-size="36" fill="#9fb6cc" text-anchor="end">9000</text><path d="M210 245 L1580 245" fill="none" stroke="#e8eef4" stroke-width="6"/><text x="1240" y="215" font-size="38" fill="#e8eef4" text-anchor="start">Arriving</text><path d="M210 400 L1580 400" fill="none" stroke="#ffa94d" stroke-width="6"/><text x="255" y="367" font-size="38" fill="#ffa94d" text-anchor="start">Completing</text><text x="210" y="550" font-size="30" fill="#9fb6cc" text-anchor="start">Orders/s</text><text x="1580" y="550" font-size="30" fill="#9fb6cc" text-anchor="end">Time →</text>
-          </svg>
           <div class="source">10,000 still arrive every second. What rate clears the backlog in the next ten minutes?</div>
           <aside class="notes">“We've been falling behind for ten minutes. 600,000 orders are waiting. The business wants the queue empty in the next ten minutes. What throughput do we need in the load test?”</aside>
         </section>
@@ -812,20 +755,14 @@ configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler();</code></pr
           <aside class="notes">“Same hardware, same order mix, CPU still the limit. How much CPU per order do we need to cut?” 1 − 9,000 ÷ 11,000 → we need to save about 18.2% of CPU time per order.</aside>
         </section>
 
-        <section data-crumb="Illustrative savings" data-time="44–50" data-extended="53–60">
+        <section data-walk="budget" data-crumb="Illustrative savings" data-time="44–50" data-extended="53–60">
           <h2>Can smaller changes add up?</h2>
-          <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="Example only: reduce a 100-unit budget by 6, 5 and 8 to reach 81">
-            <text x="12" y="94" font-size="38" fill="#e8eef4" text-anchor="start">Baseline</text><rect x="350" y="45" width="1100" height="65" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><text x="1480" y="92" font-size="38" fill="#e8eef4" text-anchor="start">100</text><text x="12" y="224" font-size="38" fill="#e8eef4" text-anchor="start">SDK −6</text><rect x="350" y="175" width="1034" height="65" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><text x="1414" y="222" font-size="38" fill="#e8eef4" text-anchor="start">94</text><text x="12" y="354" font-size="38" fill="#e8eef4" text-anchor="start">Transport −5</text><rect x="350" y="305" width="979" height="65" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><text x="1359" y="352" font-size="38" fill="#e8eef4" text-anchor="start">89</text><text x="12" y="484" font-size="38" fill="#e8eef4" text-anchor="start">Dispatch −8</text><rect x="350" y="435" width="891" height="65" stroke="#ffa94d" fill="#ffa94d" stroke-width="4" rx="8"/><text x="1271" y="482" font-size="38" fill="#e8eef4" text-anchor="start">81</text><path d="M1250 20 L1250 520" fill="none" stroke="#e8eef4" stroke-width="6" stroke-dasharray="18 16"/><text x="1250" y="562" font-size="32" fill="#e8eef4" text-anchor="middle">Target 81.8</text>
-          </svg>
           <div class="source">Illustrative CPU units per order. These savings are hypothetical, not percentages from the PRs.</div>
           <aside class="notes">Now draw the CPU budget of one order as a 100-unit bar — this is where the whole talk compounds:<br>- Cut 6 units in the SDK (stop copying the body), 5 units in the transport (known-length writes, fewer temp buffers), and 8 units in dispatch (inline context bags and prewired invokers).<br>- Now we're at 81 units — past the 18.2% target and worth putting under a real load test (where the database or broker may now become the new limit). *(Be explicit: 6/5/8 are illustrative layer savings, not percentages from those PRs.)*</aside>
         </section>
 
-        <section data-crumb="Acceptance test" data-time="44–50" data-extended="53–60">
+        <section data-walk="target" data-crumb="Acceptance test" data-time="44–50" data-extended="53–60">
           <h2>What would prove we caught up?</h2>
-          <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="Orders per second: 10,000 arriving and 9,000 completing, target 11,000">
-            <path d="M210 40 L210 490" fill="none" stroke="#9fb6cc" stroke-width="6"/><path d="M210 490 L1580 490" fill="none" stroke="#9fb6cc" stroke-width="6"/><text x="170" y="103" font-size="36" fill="#9fb6cc" text-anchor="end">11000</text><text x="170" y="258" font-size="36" fill="#9fb6cc" text-anchor="end">10000</text><text x="170" y="413" font-size="36" fill="#9fb6cc" text-anchor="end">9000</text><path d="M210 245 L1580 245" fill="none" stroke="#e8eef4" stroke-width="6"/><text x="1240" y="215" font-size="38" fill="#e8eef4" text-anchor="start">Arriving</text><path d="M210 400 L880 400" fill="none" stroke="#ffa94d" stroke-width="6"/><text x="255" y="367" font-size="38" fill="#ffa94d" text-anchor="start">Completing</text><text x="210" y="550" font-size="30" fill="#9fb6cc" text-anchor="start">Orders/s</text><text x="1580" y="550" font-size="30" fill="#9fb6cc" text-anchor="end">Time →</text><path d="M880 400 L880 90" fill="none" stroke="#ffa94d" stroke-width="6" stroke-dasharray="18 16"/><path d="M880 90 L1580 90" fill="none" stroke="#ffa94d" stroke-width="6" stroke-dasharray="18 16"/><text x="975" y="60" font-size="38" fill="#ffa94d" text-anchor="start">Load-test target</text>
-          </svg>
           <div class="source">At 11,000/s, the backlog falls by 1,000/s and reaches zero in ten minutes. Verify latency under load.</div>
           <aside class="notes">Draw a dashed projection at 11,000 completions/s. Label it load-test target. At that rate the backlog reaches zero in ten minutes. Leave the measured service result open.</aside>
         </section>

@@ -11,11 +11,18 @@ import Notes from 'reveal.js/plugin/notes';
 import Zoom from 'reveal.js/plugin/zoom';
 
 import { decorateSlides } from './decorate.js';
+import { expandWalkthroughs } from './walkthrough.js';
+import { hotPath } from './hot-path.js';
+import { ownership } from './ownership.js';
+import { startup } from './startup.js';
+import { queueSteps } from './queue.js';
 
 const root = document.querySelector('.reveal .slides');
 const extended = new URLSearchParams(location.search).get('minutes') === '60';
 root.querySelector('.edition').textContent = extended ? '60 minutes' : '50 minutes';
 if (!extended) root.querySelectorAll('[data-only="60"]').forEach(slide => slide.remove());
+
+expandWalkthroughs(root, { ...hotPath, ...ownership, ...startup, ...queueSteps });
 
 for (const slide of root.querySelectorAll('section')) {
   const timing = extended ? slide.dataset.extended : slide.dataset.time;
