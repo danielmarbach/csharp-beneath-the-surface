@@ -12,7 +12,17 @@ import Zoom from 'reveal.js/plugin/zoom';
 
 import { decorateSlides } from './decorate.js';
 
-decorateSlides(document.querySelector('.reveal .slides'));
+const root = document.querySelector('.reveal .slides');
+const extended = new URLSearchParams(location.search).get('minutes') === '60';
+root.querySelector('.edition').textContent = extended ? '60 minutes' : '50 minutes';
+if (!extended) root.querySelectorAll('[data-only="60"]').forEach(slide => slide.remove());
+
+for (const slide of root.querySelectorAll('section')) {
+  const timing = extended ? slide.dataset.extended : slide.dataset.time;
+  const notes = slide.querySelector('.notes');
+  if (notes) notes.prepend(`${extended ? 60 : 50} min · ${timing ?? '00–05'} · `);
+}
+decorateSlides(root);
 
 // decktape looks for a global Reveal to drive the PDF export.
 window.Reveal = Reveal;

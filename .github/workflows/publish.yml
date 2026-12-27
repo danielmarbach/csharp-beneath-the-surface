@@ -36,8 +36,10 @@ jobs:
 
       - run: npm run build
 
-      - name: Export PDF with decktape
-        run: npm run pdf -- dist/slides.pdf
+      - name: Export both editions with decktape
+        run: |
+          npm run pdf -- dist/slides.pdf
+          npm run pdf -- dist/slides-60.pdf 60
 
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -46,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: slides-pdf
-          path: dist/slides.pdf
+          path: dist/slides*.pdf
           if-no-files-found: error
 
   deploy:
@@ -79,14 +81,14 @@ jobs:
         env:
           SOURCE_SHA: ${{ github.sha }}
         run: |
-          cp "$RUNNER_TEMP/slides-pdf/slides.pdf" slides.pdf
-          if git diff --quiet -- slides.pdf; then
+          cp "$RUNNER_TEMP/slides-pdf/"slides*.pdf .
+          git add slides.pdf slides-60.pdf
+          if git diff --cached --quiet -- slides.pdf slides-60.pdf; then
             echo "PDF unchanged."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898810+github-actions[bot]@users.noreply.github.com"
-          git add slides.pdf
           git commit -m "Update slides PDF for ${SOURCE_SHA::7}"
           # Pushes made with GITHUB_TOKEN don't trigger new workflow runs, so this can't loop.
           for attempt in 1 2 3; do

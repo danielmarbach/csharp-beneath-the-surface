@@ -2,8 +2,8 @@
 
 Standalone reference for **C# Beneath the Surface: Pushing Performance Beyond the Usual Limits** by Daniel Marbach.
 
-- **Slides:** https://danielmarbach.github.io/csharp-beneath-the-surface/
-- **Slide PDF:** [slides.pdf](slides.pdf)
+- **50 minutes:** [Slides](https://danielmarbach.github.io/csharp-beneath-the-surface/) · [PDF](slides.pdf)
+- **60 minutes:** [Slides with atomic layout](https://danielmarbach.github.io/csharp-beneath-the-surface/?minutes=60) · [PDF](slides-60.pdf)
 
 ---
 

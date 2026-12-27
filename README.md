@@ -1,7 +1,7 @@
 # C# Beneath the Surface: Pushing Performance Beyond the Usual Limits
 
-- **Slides:** https://danielmarbach.github.io/csharp-beneath-the-surface/
-- **PDF:** [slides.pdf](slides.pdf)
+- **50 minutes:** [Slides](https://danielmarbach.github.io/csharp-beneath-the-surface/) · [PDF](slides.pdf)
+- **60 minutes:** [Slides with atomic layout](https://danielmarbach.github.io/csharp-beneath-the-surface/?minutes=60) · [PDF](slides-60.pdf)
 - **Handout:** [HANDOUT.md](HANDOUT.md)
 
 ## Abstract
@@ -25,14 +25,15 @@ npm install
 npm run dev        # live-reloading dev server
 npm run build      # static build into dist/
 npm run preview    # serve dist/
-npm run pdf        # export dist/ to slides.pdf with decktape (run build first)
+npm run pdf        # 50-minute PDF (run build first)
+npm run pdf -- slides-60.pdf 60  # 60-minute PDF
 ```
 
 Navigation is linear: left/right (or a presenter clicker) walks through every slide, including vertical stacks. Press `S` for speaker notes, `Esc` for the overview.
 
 ## Slide template
 
-`index.html` doubles as the template gallery; copy a slide and replace its content. The design system is described in [`DESIGN.md`](DESIGN.md), the styles live in [`src/theme.css`](src/theme.css).
+`index.html` contains both editions. Append `?minutes=60` to the local URL for the longer talk. Mark extended-only slides with `data-only="60"`; `data-time` and `data-extended` set the chapter window in speaker notes. The design system is described in [`DESIGN.md`](DESIGN.md), the styles live in [`src/theme.css`](src/theme.css).
 
 | Slide | Markup |
 |---|---|
@@ -59,4 +60,4 @@ To step through code, duplicate the slide with a new `data-line-numbers` range a
 
 ## Publishing
 
-Every push to `main` runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which builds the deck, exports the PDF with decktape, deploys to GitHub Pages and commits the refreshed `slides.pdf` back to `main`.
+Every push to `main` runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which builds the deck, exports both PDFs with decktape, deploys to GitHub Pages and commits `slides.pdf` and `slides-60.pdf` back to `main`.

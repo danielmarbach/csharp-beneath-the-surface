@@ -168,4 +168,5 @@ vite.config.ts.timestamp-*
 # Reference decks and other PDFs; only the generated deck is published
 /*.pdf
 !/slides.pdf
+!/slides-60.pdf
 .DS_Store
