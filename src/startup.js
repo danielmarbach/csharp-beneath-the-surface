@@ -1,4 +1,4 @@
-import { accent, blue, white, muted, text, box, line, diagram, strip, sequence, code, frame } from './walkthrough.js';
+import { accent, blue, white, muted, text, box, line, diagram, strip, sequence, code, frame, only60 } from './walkthrough.js';
 
 function chain(start, active, returning = false) {
   return diagram('Logging calls validation, which calls the handler. Control returns in reverse order.',
@@ -42,7 +42,8 @@ export const startup = {
     return [frame('What does next actually call?', view(0, ''), 'Logging and validation both receive a delegate. Here is one complete behavior.'),
       frame('Logging hands the order to validation', view(1, '4'), original.note),
       frame('Validation hands it to the handler', view(2, '4'), 'Logging is still waiting for the rest of the chain.'),
-      frame('Control returns to logging', view(0, '5', true), 'The second log statement runs after the handler and validation complete.')];
+      frame('Control returns to logging', view(0, '5', true), 'The second log statement runs after the handler and validation complete.'),
+      frame('Who builds next, and when?', view(-1, '1'), 'Every behavior is handed a delegate to the rest of the chain. Somebody has to create it. On every order, or once?')];
   },
   build(original, source) {
     const view = (start, active, lines) => chain(start, active) + code(source, lines, 'Pipeline builder', true);
@@ -63,7 +64,8 @@ export const startup = {
       '<rect x="12" y="110" width="1.072" height="87" fill="#ffa94d"/>' +
       line(12, 209, 12, 330, accent, true) + line(13, 209, 1600, 330, muted, true) +
       text(15, 392, 'Pipeline only · magnified', muted, 33) + box(15, 425, 1585, 80, accent, 'none') +
-      text(52, 478, '672 µs → 2 µs', accent, 39)), 'The orange sliver at the left is barely a pixel. Host initialization and connections are still there.', 'Illustrative one-second cold start. Only pipeline construction was measured.')];
+      text(52, 478, '672 µs → 2 µs', accent, 39)), 'The orange sliver at the left is barely a pixel. Against a one-second cold start, 0.67 ms is one slice. Provisioning, host initialization and connections are outside this benchmark.', 'Illustrative one-second cold start. Only pipeline construction was measured.')]
+      .map((step, i) => i ? { ...step, takeaway: '0.67 ms saved. 330× faster, for one slice of the start.' } : step);
   },
   scan(original) {
     return [discovery('What is the scan looking for?', scan, '', original.note),
@@ -86,10 +88,10 @@ export const startup = {
       frame(original.title, pair + original.body, original.note, original.caption)];
   },
   caller(original) {
-    return [frame(original.title, code(call, '', 'Caller', true) + strip('Without interception   →   <strong>inspect interfaces</strong>'), original.note)];
+    return [only60(frame(original.title, code(call, '', 'Caller', true) + strip('Without interception   →   <strong>inspect interfaces</strong>'), original.note))];
   },
   intercept(original) {
     return [frame('Same caller, different destination', code(call, '', 'Caller', true) + strip('With interception      →   <strong>generated registration</strong>') +
-      code(register, '', 'Intercepted call · generated body', true), 'The call site does not move. The compiler redirects it to a generated implementation.'), original];
+      code(register, '', 'Intercepted call · generated body', true), 'Optional step. The generated method already solved discovery. An interceptor lets callers keep AddHandler&lt;T&gt;(): the call site does not move, the compiler redirects it. The price is one more indirection in the debugger.'), only60(original)];
   },
 };

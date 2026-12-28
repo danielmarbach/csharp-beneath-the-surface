@@ -74,6 +74,25 @@
   visibility: hidden;
 }
 
+.reveal [data-strike~="1"] tr:nth-child(1) .hljs-ln-code,
+.reveal [data-strike~="2"] tr:nth-child(2) .hljs-ln-code,
+.reveal [data-strike~="3"] tr:nth-child(3) .hljs-ln-code,
+.reveal [data-strike~="4"] tr:nth-child(4) .hljs-ln-code,
+.reveal [data-strike~="5"] tr:nth-child(5) .hljs-ln-code,
+.reveal [data-strike~="6"] tr:nth-child(6) .hljs-ln-code,
+.reveal [data-strike~="7"] tr:nth-child(7) .hljs-ln-code,
+.reveal [data-strike~="8"] tr:nth-child(8) .hljs-ln-code,
+.reveal [data-strike~="9"] tr:nth-child(9) .hljs-ln-code,
+.reveal [data-strike~="10"] tr:nth-child(10) .hljs-ln-code,
+.reveal [data-strike~="11"] tr:nth-child(11) .hljs-ln-code,
+.reveal [data-strike~="12"] tr:nth-child(12) .hljs-ln-code,
+.reveal [data-strike~="13"] tr:nth-child(13) .hljs-ln-code,
+.reveal [data-strike~="14"] tr:nth-child(14) .hljs-ln-code,
+.reveal [data-strike~="15"] tr:nth-child(15) .hljs-ln-code,
+.reveal [data-strike~="16"] tr:nth-child(16) .hljs-ln-code {
+  text-decoration: line-through 4px var(--text);
+}
+
 /* ---------- Type ---------- */
 
 .reveal h1,
@@ -214,6 +233,9 @@
 .reveal .note strong { color: var(--accent); }
 
 .reveal .source { margin-top: 32px; font-size: 26px; color: var(--muted); }
+/* The qualification a benchmark needs, at a size the back row can read. */
+.reveal .takeaway { margin-top: 36px; max-width: 1640px; font-size: 38px; line-height: 1.3; color: var(--text); }
+.reveal .takeaway + .source { margin-top: 20px; }
 
 /* ---------- Cards ---------- */
 
@@ -563,6 +585,7 @@
 }
 .reveal .progress-steps .track { display: flex; gap: 10px; }
 .reveal .progress-steps .track span { flex: 1; height: 14px; border-radius: 4px; border: 2px solid var(--on-brand-muted); }
+.reveal .progress-steps .track span.act-start { margin-left: 22px; }
 .reveal .progress-steps .track span.done { background: var(--on-brand-muted); }
 .reveal .progress-steps .track span.current { background: var(--on-brand); border-color: var(--on-brand); height: 22px; margin-top: -4px; }
 

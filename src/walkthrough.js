@@ -8,6 +8,12 @@ export function frame(title, body, note, caption = '') {
   return { title, body, note, caption };
 }
 
+export const only60 = step => ({ ...step, only: '60' });
+export const withTakeaway = (step, takeaway) => ({ ...step, takeaway });
+
+// Lines are 1-based rows of the rendered card; see the [data-strike] rules in theme.css.
+export const struck = (lines, card) => `<div data-strike="${lines}">${card}</div>`;
+
 // Each click is a real slide so the PDF keeps the same intermediate states.
 export function expandWalkthroughs(root, sequences) {
   for (const slide of root.querySelectorAll('[data-walk]')) {
@@ -15,12 +21,14 @@ export function expandWalkthroughs(root, sequences) {
     const original = frame(slide.querySelector('h2')?.innerHTML,
       slide.querySelector('.code-card, .drawing, .bench')?.outerHTML,
       notes.innerHTML, slide.querySelector('.source')?.innerHTML);
+    original.takeaway = slide.querySelector('.takeaway')?.innerHTML;
     const source = slide.querySelector('code')?.textContent;
     const steps = sequences[slide.dataset.walk](original, source);
-    const slides = steps.map(({title, body, note, caption}, index) => {
+    const slides = steps.map(({title, body, note, caption, takeaway, only}, index) => {
       const step = slide.cloneNode(false);
       if (index) step.dataset.transition = 'none';
-      step.innerHTML = `<h2>${title}</h2>${body}${caption ? `<div class="source">${caption}</div>` : ''}<aside class="notes">${note}</aside>`;
+      if (only) step.dataset.only = only;
+      step.innerHTML = `<h2>${title}</h2>${body}${takeaway ? `<p class="takeaway">${takeaway}</p>` : ''}${caption ? `<div class="source">${caption}</div>` : ''}<aside class="notes">${note}</aside>`;
       return step;
     });
     slide.replaceWith(...slides);

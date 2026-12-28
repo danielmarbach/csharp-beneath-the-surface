@@ -181,6 +181,7 @@ Code cards 20px radius, content cards 18px, figure shots 16px, pills fully round
 - **Figure:** screenshot with numbered orange callout frames and a matching numbered legend.
 - **Quote:** bordered card like the reference card, large orange opening mark as the slide focus, display-face quote at 64px, source row under a hairline with the site in mono.
 - **Cards:** bordered grid with a mono pill, title and text; one `.key` card in orange.
+- **Takeaway:** `.takeaway`, one body-size line (38px, text colour) under a table or diagram for the qualification the result needs, such as what was measured or what it buys at 10,000 orders/s. The PR link stays in the `.source` footnote beneath it.
 - **Pills:** mono, round; `.pending` dashed for missing evidence, `.demo` filled orange.
 - **Chapter slide (signature):** signature blue, large title, faint oversized numeral and a segmented progress track (done, current, future). No running head, label or fraction: the numeral and track say it all.
 - **Statement slides:** `.statement-slide` on navy for punchlines and audience questions, `.brand.statement-slide` on the signature blue for takeaways; one underlined phrase.

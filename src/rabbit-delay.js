@@ -1,4 +1,4 @@
-import { accent, blue, white, muted, text, box, line, diagram, frame } from './walkthrough.js';
+import { accent, blue, white, muted, text, box, line, diagram, frame, withTakeaway } from './walkthrough.js';
 
 const bits = (13).toString(2).padStart(28, '0');
 const key = `${[...bits].join('.')}.orders`;
@@ -48,6 +48,7 @@ export function delayWalkthrough(lowBits) {
     frame('Publish at the first 1', route(0), 'Skip the 24 leading zeroes. The first set bit sends us to the level 3 exchange. Expiry is how the message moves forward, not a processing failure.', wait),
     frame('Same key, next bit', route(1), 'Level 2 matches another 1. Its queue has a four-second message TTL. It dead-letters to level 1.', wait),
     frame('A zero bypasses the queue', route(2), 'The two-second queue never sees this message. Its exchange routes straight to level 0.', '0 → route directly to the next exchange. No wait and no dead-letter hop.'),
-    frame('One last second, then delivery', route(3), 'The last queue dead-letters to the delivery exchange. It uses the destination suffix to route to orders. These are configured waits, not a precise delivery guarantee.', 'The sender needs the full routing key and the exchange to publish to.'),
+    withTakeaway(frame('One last second, then delivery', route(3), 'The last queue dead-letters to the delivery exchange. It uses the destination suffix to route to orders. These are configured waits, not a precise delivery guarantee.'),
+      'The sender needs two things: the full routing key, and the level to publish to.'),
   ];
 }

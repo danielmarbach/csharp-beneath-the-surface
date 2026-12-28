@@ -28,7 +28,7 @@
         </section>
 
         <section data-walk="baseline" data-crumb="Monday morning" data-time="00–05" data-extended="00–05">
-          <h2>We kept up yesterday.</h2>
+          <h2>10,000 arrive. 9,000 complete.</h2>
           <div class="source">Same hardware and order mix. The broker and database still have headroom.</div>
           <aside class="notes">“It's Monday morning. Our customers are placing 10,000 orders a second. We're processing 9,000. Yesterday we could keep up. Today, every minute we spend arguing about what to do, another 60,000 orders pile up.”<br>“If you showed me that graph on Monday morning and I opened up the GUID generator, I'd hope somebody would take the keyboard away from me. I'd start with I/O: cut redundant database calls, batch broker sends where latency allows.”<br>Give the room the part of the story that usually gets left out. In this scenario, 9,000 is where we land after that work. The database and broker still have headroom. Under load, the workers are pinning every CPU core.</aside>
         </section>
@@ -47,7 +47,12 @@
 
         <section data-crumb="The missing word" data-time="00–05" data-extended="00–05" class="statement-slide">
           <p>Pipeline <u>startup</u>.<br>Our worker has been running since Friday.</p>
-          <aside class="notes">“I'd take that upgrade. I helped write it. But Monday's worker has been running since Friday.”<br>“Now someone on the team suggests rewriting the worker in Rust. Fair question. Before we rewrite a single line, which number on the board are we trying to move?”</aside>
+          <aside class="notes">“I'd take that upgrade. I helped write it. But Monday's worker has been running since Friday.”</aside>
+        </section>
+
+        <section data-crumb="A suggestion" data-time="00–05" data-extended="00–05" class="statement-slide">
+          <p>“Let’s rewrite the worker in <u>Rust</u>.”<br>Which number would that move?</p>
+          <aside class="notes">“Now someone on the team suggests rewriting the worker in Rust. Fair question. Before we rewrite a single line, which number on the board are we trying to move?” We come back to this suggestion at the very end.</aside>
         </section>
 
         <section data-crumb="Choose the metric" data-time="00–05" data-extended="00–05">
@@ -57,7 +62,7 @@
             <tr><td>Long-running</td><td class="num">Orders/s at the latency target</td></tr>
             <tr><td>Scaled to zero</td><td class="num">Time to first completed order</td></tr>
           </table>
-          <div class="source">CPU cost per call × calls per order × orders per second</div>
+          <p class="takeaway">The lever we control: CPU cost per call × calls per order × orders per second</p>
           <aside class="notes">Put the target under the graph: sustained orders per second at our latency target (hardware and order mix fixed). Underneath, write the lever we actually control:<br>Why optimize working code? “As an app developer I can batch sends. As a library author I also ask: how much work do we force on you for every message in that batch?”<br>Frame the two acts cleanly on screen:<br>- Act I (Hot path): work we pay on every order — from a 16-byte ID up to owning the message body.<br>- Act II (Cold path): work we pay when a worker starts — and what happens when startup sits inside somebody's first order.</aside>
         </section>
 
@@ -89,17 +94,8 @@ return new Guid(guidArray);</code></pre></div>
           <aside class="notes">Three temporary arrays per ID. At 10,000 IDs/s that is 30,000 arrays every second. Keep that count beside the graph.</aside>
         </section>
 
-        <section data-crumb="Scratch space" data-time="05–12" data-extended="05–12">
+        <section data-walk="scratch" data-crumb="Scratch buffer" data-time="05–12" data-extended="05–12">
           <h2>Who gives the buffer back?</h2>
-          <div class="code-card wide" data-file="Scratch space"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="7-8">Fill(new byte[16]);
-
-var buffer = ArrayPool&lt;byte&gt;.Shared.Rent(16);
-try { Fill(buffer.AsSpan(0, 16)); }
-finally { ArrayPool&lt;byte&gt;.Shared.Return(buffer); }
-
-Span&lt;byte&gt; scratch = stackalloc byte[16];
-Fill(scratch);</code></pre></div>
-          <div class="source">A rental may be larger than requested and contain stale data.</div>
           <aside class="notes">Before touching the write, compare three ways to get scratch space. Same consumer, different ownership obligations:<br>- Larger, reused buffers with a clear return boundary → measure ArrayPool&lt;T&gt; (and remember: rentals can be larger than requested and hold stale bytes).<br>- Tiny synchronous scratch that never escapes the method → stackalloc skips both the heap allocation and the obligation to return anything.</aside>
         </section>
 
@@ -134,7 +130,8 @@ daysArray.Slice(daysArray.Length - 2).CopyTo(guidArray.Slice(10, 2));</code></pr
             <tr><td>Framework 4.8</td><td class="num">227.6 ns</td><td class="num">177.6 ns</td><td class="num">104 B → 0 B</td></tr>
             <tr class="best"><td>.NET 6</td><td class="num">129.5 ns</td><td class="num">103.6 ns</td><td class="num key">104 B → 0 B</td></tr>
           </table>
-          <div class="source"><a href="https://github.com/Particular/NServiceBus/pull/6236">NServiceBus #6236</a> · At 10,000 IDs/s: 1.04 MB/s less allocation, only 0.26 ms/s less time on .NET 6.</div>
+          <p class="takeaway">At 10,000 IDs/s: 1.04 MB/s less garbage, and 0.26 ms less CPU per second. That is 0.03% of one core.</p>
+          <div class="source"><a href="https://github.com/Particular/NServiceBus/pull/6236">NServiceBus #6236</a> · CPU figure from the .NET 6 row, before wider GC effects.</div>
           <aside class="notes">Reveal the CombGuid benchmark. On .NET 6 mean time dropped from 129.5 to 103.6 ns; on .NET Framework 4.8 from 227.6 to 177.6 ns. Both went from 104 B to zero measured allocation per call (benchmark runtimes, distinct from the multi-targeted TFMs above).<br>Zero heap allocations on both runtimes is a clean pattern you can repeat across a hot path. Put it on our graph honestly: at 10,000 IDs/s that removes ~1.04 MB/s of allocation, while the .NET 6 CPU delta is only ~0.26 ms per second before wider GC effects. Happy to merge it — not enough to drain the queue by itself.</aside>
         </section>
 
@@ -168,7 +165,8 @@ ArrayPool&lt;char&gt;.Shared.Return(oldBuffer, clearArray: true);</code></pre></
             <tr><td>100K chars</td><td class="num">999 KB → 495 KB</td><td class="num">174 → 52</td></tr>
             <tr class="best"><td>1M chars</td><td class="num">8.71 MB → 4.72 MB</td><td class="num key">571 → 0</td></tr>
           </table>
-          <div class="source"><a href="https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2184">SQL Persistence #2184</a> · .NET 10 · Tiny scratch: stack. Reusable buffer: pool. Outlier: overflow.</div>
+          <p class="takeaway">Tiny scratch: stack. Reusable buffer: pool. Outlier: overflow.</p>
+          <div class="source"><a href="https://github.com/Particular/NServiceBus.Persistence.Sql/pull/2184">SQL Persistence #2184</a> · .NET 10 · End-to-end saga save.</div>
           <aside class="notes">Reveal the #2184 measurements (.NET 10, end-to-end saga save): at 100K chars, allocation halved (999 KB → 495 KB) and Gen2 collections per 1,000 saves fell from 174 → 52; at 1M chars, 8.71 MB → 4.72 MB and Gen2 collections dropped from 571 → 0. *(Keep #2185 — pooling Newtonsoft.Json's reader and catching the writer's upstream double-return bug — in the handout.)*<br>Put the three-tier rule on screen: tiny local scratch → stackalloc; bounded reusable buffers → ArrayPool&lt;T&gt;.Shared (with clearArray when sensitive); huge/unbounded payloads → chunked growth, stop pooling. Pooling isn't a blanket rule — *it depends on size, lifetime, and who trims the pool.*<br>Bridge → Routing keys: “Whether we used the stack or a pool, we were guessing or growing a buffer. What if the result has to leave as an immutable heap string, yet we already know its exact length before writing a single character?”</aside>
         </section>
 
@@ -249,7 +247,8 @@ fixed (int* pinnedStartingDelayLevel = &amp;startingDelayLevel)
             <tr><td>Original builder</td><td class="num">209.60 ns</td><td class="num">800 B</td></tr>
             <tr class="best"><td>string.Create + pointer</td><td class="num key">56.13 ns</td><td class="num">160 B</td></tr>
           </table>
-          <div class="source"><a href="https://github.com/Particular/NServiceBus.RabbitMQ/pull/1411">RabbitMQ transport #1411</a> · .NET 8 · This measures the whole change, not the pointer in isolation.</div>
+          <p class="takeaway">This measures the whole change. It cannot tell us what the pointer contributed.</p>
+          <div class="source"><a href="https://github.com/Particular/NServiceBus.RabbitMQ/pull/1411">RabbitMQ transport #1411</a> · .NET 8</div>
           <aside class="notes">Reveal the #1411 benchmark. For delay 10 and some-address on .NET 8, mean time fell from 209.60 to 56.13 ns (3.7× faster) and allocation from 800 to 160 B (5× less memory). That measures the whole change against the original builder; it doesn't isolate what the pointer contributed.<br>“That's a real win — 3.7× faster, 5× less memory. Now let me show you the part of that PR I'd like back.”</aside>
         </section>
 
@@ -277,13 +276,16 @@ fixed (int* pinnedStartingDelayLevel = &amp;startingDelayLevel)
     delayInSeconds = 0;
 }
 startingDelayLevel = BitOperations.Log2((uint)delayInSeconds);</code></pre></div>
-          <div class="source"><a href="https://github.com/Particular/NServiceBus.RabbitMQ/pull/1842">RabbitMQ transport #1842</a> · 0 → 0, 1 → 0, 13 → 3. No separate speedup claimed for this change.</div>
+          <p class="takeaway">0 → 0, 1 → 0, 13 → 3. No speedup claimed: this change was about deleting unsafe code.</p>
+          <div class="source"><a href="https://github.com/Particular/NServiceBus.RabbitMQ/pull/1842">RabbitMQ transport #1842</a></div>
           <aside class="notes">Check 0, 1, and 13. The callback state shrinks back to (delayInSeconds, address). #1842 deleted fixed, the nint pointer, and Unsafe.Write. We keep the string.Create win without dragging unsafe code along for the ride (while staying honest that #1842 wasn't re-benchmarked against #1411).<br>Take-home rule when an optimization gets awkward: write down each output and the inputs it actually depends on. Insisting on one pass coupled two independent answers.</aside>
         </section>
 
-        <section data-crumb="Frequency" data-time="12–18" data-extended="12–19" class="result-slide">
-          <div class="result">64 KB/s</div>
-          <div class="what">If <strong>one order in a hundred</strong> is delayed at 10,000 orders/s, we save 640 B × 100 routing keys/s.</div>
+        <section data-crumb="Frequency" data-time="12–18" data-extended="12–19">
+          <h2>How often do we build that key?</h2>
+          <div class="anchor-strip">10,000 orders/s   ×   1 in 100 delayed   =   100 keys/s<br>   100 keys/s     ×   640 B saved        =   <strong>64 KB/s</strong></div>
+          <p class="takeaway">3.7× faster, on a path one order in a hundred takes.</p>
+          <div class="source">The one-in-a-hundred share is an assumption for this example.</div>
           <aside class="notes">“Suppose we delay one order in a hundred. At 10,000 orders a second, how often do we build that key? A hundred times. Saving 640 bytes each time buys us 64 KB/s.”</aside>
         </section>
 
@@ -315,14 +317,7 @@ startingDelayLevel = BitOperations.Log2((uint)delayInSeconds);</code></pre></div
         </section>
 
         <section data-walk="bag" data-crumb="Traced cardinality" data-time="18–23" data-extended="19–25">
-          <h2>Four bags per incoming order</h2>
-          <table class="bench">
-            <tr><th>Context</th><th class="num">Concurrent entries</th></tr>
-            <tr><td>Transport receive</td><td class="num">0–2</td></tr>
-            <tr><td>Incoming physical message</td><td class="num">0–2</td></tr>
-            <tr><td>Invoke handler</td><td class="num">0–2</td></tr>
-            <tr><td>Outgoing</td><td class="num">0–1</td></tr>
-          </table>
+          <h2>How many entries does each bag hold?</h2>
           <div class="source"><a href="https://github.com/Particular/NServiceBus/pull/7823">NServiceBus #7823</a> · Sending or replying can create up to six more bags.</div>
           <aside class="notes">Every step in NServiceBus carries a BehaviorContext — and every BehaviorContext *is* a ContextBag. One incoming order creates 4 of them; sending or replying creates up to 6 more.<br>Historically, ContextBag stored every entry in a lazily-allocated Dictionary&lt;string, object&gt;? stash. That sounds reasonable — until you ask what we actually know about how many entries live in a pipeline context.<br>“In that trace, no pipeline context held more than two items at once. Yet on the first write, every single one allocated a general-purpose Dictionary, its bucket array, and its entry array — built for arbitrary size and O(1) hashing.”</aside>
         </section>
@@ -332,8 +327,7 @@ startingDelayLevel = BitOperations.Log2((uint)delayInSeconds);</code></pre></div
           <svg class="drawing" viewBox="0 0 1640 570" role="img" aria-label="An empty bag, two inline entries, then overflow at nine">
             <text x="10" y="120" font-size="38" fill="#e8eef4" text-anchor="start">Empty</text><rect x="280" y="70" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="388" y="70" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="496" y="70" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="604" y="70" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="712" y="70" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="820" y="70" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="928" y="70" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="1036" y="70" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><text x="10" y="305" font-size="38" fill="#e8eef4" text-anchor="start">Set 2</text><rect x="280" y="255" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="388" y="255" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="496" y="255" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="604" y="255" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="712" y="255" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="820" y="255" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="928" y="255" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><rect x="1036" y="255" width="88" height="82" stroke="#3c6d9d" fill="none" stroke-width="4" rx="8"/><text x="10" y="490" font-size="38" fill="#e8eef4" text-anchor="start">Set 9</text><rect x="280" y="440" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="388" y="440" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="496" y="440" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="604" y="440" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="712" y="440" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="820" y="440" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="928" y="440" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><rect x="1036" y="440" width="88" height="82" stroke="#3c6d9d" fill="#3c6d9d" stroke-width="4" rx="8"/><text x="1170" y="494" font-size="42" fill="#ffa94d" text-anchor="start">→ Dictionary</text>
           </svg>
-          <div class="source">8 slots × 2 references × 8 bytes = 128 bytes of inline storage, even when empty.</div>
-          <aside class="notes">Name the broader pattern: frugal data structures (like WPF's FrugalList or small-buffer optimization). Built-in collections have to serve every workload. When you *know* your common cardinality is tiny, a custom hybrid structure optimizes for the common path and overflows only when needed.<br>Draw three states: an empty bag, two entries inline, and the ninth entry spilling to the dictionary. Reveal the storage with C# 12's [InlineArray]:<br>“Why eight if we saw two? We left room for user code. That room isn't free.” Each slot holds two references. On a 64-bit runtime that's 128 bytes of inline storage, even when empty. At 12 items every inline variant spills, and the Set times converge around 150–200 ns. Measure your own distribution before picking a capacity.</aside>
+                    <aside class="notes">Name the broader pattern: frugal data structures (like WPF's FrugalList or small-buffer optimization). Built-in collections have to serve every workload. When you *know* your common cardinality is tiny, a custom hybrid structure optimizes for the common path and overflows only when needed.<br>Draw three states: an empty bag, two entries inline, and the ninth entry spilling to the dictionary. Reveal the storage with C# 12's [InlineArray]:<br>“Why eight if we saw two? We left room for user code. That room isn't free.” Each slot holds two references. On a 64-bit runtime that's 128 bytes of inline storage, even when empty. At 12 items every inline variant spills, and the Set times converge around 150–200 ns. Measure your own distribution before picking a capacity.</aside>
         </section>
 
         <section data-walk="inline" data-crumb="ContextBag.cs" data-time="18–23" data-extended="19–25">
@@ -374,6 +368,7 @@ else
             <tr><td>4 items</td><td class="num">67.8 ns / 488 B</td><td class="num">12.0 ns / 160 B</td></tr>
             <tr class="best"><td>8 items</td><td class="num">127.1 ns / 1,016 B</td><td class="num key">29.7 ns / 160 B</td></tr>
           </table>
+          <p class="takeaway">Why eight slots when we traced two? Room for user code. Every bag pays 128 B for it, even when empty.</p>
           <div class="source">Apple M3 Max · .NET 10 · At 12 items, every inline variant spills: roughly 150–200 ns.</div>
           <aside class="notes">Reveal the variant benchmarks (Apple M3 Max, .NET 10). Compare the dictionary with the eight-slot design from #7823. Allocations include the benchmark bag.<br>“Why eight if we saw two? We left room for user code. That room isn't free.” Each slot holds two references. On a 64-bit runtime that's 128 bytes of inline storage, even when empty. At 12 items every inline variant spills, and the Set times converge around 150–200 ns. Measure your own distribution before picking a capacity.<br>For Get with four items, the manually unrolled four-slot version beat the eight-slot array (1.3 vs 3.1 ns). We chose the loop over duplicating checks in every method.</aside>
         </section>
@@ -386,19 +381,20 @@ else
             <tr><td>InlineArray4</td><td class="num">2.9 ns</td></tr>
             <tr><td>InlineArray8</td><td class="num">3.1 ns</td></tr>
           </table>
-          <div class="source">We kept the loop rather than repeat the checks in every method.</div>
+          <p class="takeaway">We kept the loop rather than repeat the checks in every method.</p>
           <aside class="notes">For Get with four items, the manually unrolled four-slot version beat the eight-slot array (1.3 vs 3.1 ns). We chose the loop over duplicating checks in every method.</aside>
         </section>
 
         <section data-crumb="Synthetic stress test" data-time="18–23" data-extended="19–25">
-          <h2>Four slots plus pooling: 22% fewer bytes</h2>
+          <h2>Fewer dictionaries. 4% more messages.</h2>
           <table class="bench">
-            <tr><th>Four slots + pooling</th><th class="num">Baseline</th><th class="num">Experiment</th><th class="num">Change</th></tr>
-            <tr><td>Allocated</td><td class="num">13.53 GB</td><td class="num">10.56 GB</td><td class="num">−22%</td></tr>
-            <tr class="best"><td>Leaves/s</td><td class="num">136,354</td><td class="num">142,374</td><td class="num key">+4.4%</td></tr>
+            <tr><th>Stress test · NServiceBus</th><th class="num">10.2.6</th><th class="num">10.3.0-alpha · inline bags</th><th class="num">Change</th></tr>
+            <tr class="best"><td>Messages handled/s</td><td class="num">~182,000</td><td class="num">~189,000</td><td class="num key">+4%</td></tr>
+            <tr><td>Time in GC, with no I/O to wait on</td><td class="num">50.7%</td><td class="num">50.1%</td><td class="num">−0.6 pp</td></tr>
           </table>
-          <div class="source">Separate experiment with four inline slots and pooling. Not a throughput result for InlineArray8.</div>
-          <aside class="notes">Change the scale. “In a separate synthetic stress test we tried four inline slots *plus pooling*. Allocated bytes fell 22%. How much more work got through? 4.4%.” The harness measured 136,354 → 142,374 leaves/s. Keep the experiment label visible: this wasn't a throughput measurement of the eight-slot implementation.</aside>
+          <p class="takeaway">Take the I/O away and the machinery underneath lights up. Fewer collections can also mean more room to saturate a worker that does wait on I/O.</p>
+          <div class="source">In-memory transport, fanout 64, concurrency 8 · Apple M3 Max · .NET 10 · 10.3.0-alpha.0.29 includes <a href="https://github.com/Particular/NServiceBus/pull/7823">#7823</a>.</div>
+          <aside class="notes">Change the scale. Same synthetic stress harness, before and after the merged eight-slot bag: about 182,000 → 189,000 messages handled per second on the regular dispatch path. The ContextBag stash dictionary and its entry arrays dropped out of the top 20 allocated types and Gen2 collections fell by about a third. Time in GC barely moved, 50.7% → 50.1%: headers, outgoing contexts and transactions still allocate at the same rate.<br>Why this harness exists: the in-memory transport and persistence need high throughput themselves, and with no I/O in the way we could finally see beneath it. These are the CPU slices from the opening with the waits removed, so the rest of the machinery started lighting up. The 50% is that view, not a claim about a worker on a real broker.<br>It still matters under I/O. Per message, Gen0 collections fell about 10% and Gen2 about 4%. Fewer pauses means more orders in flight before the cores saturate.<br>Earlier experiment, for questions: four inline fields plus pooling cut allocated bytes 22% (13.53 → 10.56 GB) for 4.4% more throughput (136,354 → 142,374/s); eight fields plus pooling reached 139,536/s. Bigger bags are not free.</aside>
         </section>
 
         <section data-only="60" data-extended="25–30" class="chapter-slide" data-short="Atomic layout">
@@ -479,7 +475,7 @@ var second = message.Body;</code></pre></div>
           <aside class="notes">Show two ordinary reads from the Azure Service Bus SDK. Logging inspects the body, then the handler reads it again.<br>The original getter could convert from the AMQP representation twice. The reflex fix is to cache the first result. Now drop this line between the two reads:</aside>
         </section>
 
-        <section data-crumb="ServiceBusMessage" data-time="23–29" data-extended="30–36">
+        <section data-walk="cached" data-crumb="ServiceBusMessage" data-time="23–29" data-extended="30–36">
           <h2>Would you still return the cached body?</h2>
           <div class="code-card wide" data-file="ServiceBusMessage"><pre><code class="language-csharp" data-trim data-noescape data-line-numbers="2-3">var first = message.Body;
 message.GetRawAmqpMessage().Body = AmqpMessageBody.FromData(
@@ -532,7 +528,8 @@ var second = message.Body;</code></pre></div>
             <tr><td>4</td><td class="num">496 B</td><td class="num">456 B</td></tr>
             <tr class="best"><td>16</td><td class="num">2,512 B</td><td class="num key">1,320 B</td></tr>
           </table>
-          <div class="source"><a href="https://github.com/Azure/azure-sdk-for-net/pull/31214">Azure SDK #31214</a> · .NET 6 · This measures pre-sizing, not the zero-copy send path.</div>
+          <p class="takeaway">This measures pre-sizing on receive. It does not measure the zero-copy send path.</p>
+          <div class="source"><a href="https://github.com/Azure/azure-sdk-for-net/pull/31214">Azure SDK #31214</a> · .NET 6</div>
           <aside class="notes">Measure the copy we still have to keep. In Azure SDK #31214, a follow-up sized the destination buffer up front for bounded messages instead of growing on the fly. In the .NET 6 benchmark:<br>Same optimization, very different payoff depending on your payload shape — and note these numbers measure that follow-up, not the full redesign's zero-copy win on single-segment sends. Check the payload distribution before predicting service-level savings.</aside>
         </section>
 
@@ -541,7 +538,7 @@ var second = message.Body;</code></pre></div>
           <aside class="notes">Review question to take home: *“If I remove this copy, who has to keep the original alive, and for how long?”*<br>Act I → Act II pivot: “Encoding data ownership in types let us stop doing redundant work on every message. Now let's make the exact same move for *execution* — and finally pay off that 330× from the opening.”</aside>
         </section>
 
-        <section data-time="29–37" data-extended="36–45" class="chapter-slide" data-short="Pipeline startup">
+        <section data-time="29–37" data-extended="36–45" class="chapter-slide" data-short="Pipeline startup" data-act-start>
           <h2>What happened to the 330×?</h2>
           <aside class="notes">Return to the Monday graph and draw the chain of behaviors every successful order passes through: logging → validation → order handler. Keep this diagram on screen into the next chapter.</aside>
         </section>
@@ -623,19 +620,14 @@ return next!.Invoke;</code></pre></div>
             <tr class="best"><td>Pipeline warmup</td><td class="num">672.160 µs</td><td class="num key">2.021 µs</td></tr>
             <tr><td>Successful invocation</td><td class="num">28.01 ns</td><td class="num">20.94 ns</td></tr>
           </table>
+          <p class="takeaway">Warmup: 330× faster, once per start. Invocation: 25% faster, on every order.</p>
           <div class="source"><a href="https://github.com/Particular/NServiceBus/pull/7631">NServiceBus #7631</a> · Neither implementation allocated during successful invocation.</div>
           <aside class="notes">Pay off the opening. Reveal the original #7631 benchmark at depth 10, one row at a time:<br>1. 330× faster warmup (672 µs → 2 µs) — and we deleted a runtime code-generation dependency.<br>2. 25–29% faster on every single invocation across tested depths, with zero measured allocations in either version.<br>3. Unblocks trimming and Native AOT for the pipeline path.</aside>
         </section>
 
-        <section data-crumb="Cold start" data-time="29–37" data-extended="36–45" class="result-slide">
-          <div class="result">0.67 ms</div>
-          <div class="what">Saved building the chain. That’s <strong>330× faster</strong> for one slice of a hypothetical one-second cold start.</div>
-          <aside class="notes">- Against a 1-second cold start, 0.67 ms is just one slice (provisioning, host init, and connections are still outside this benchmark).</aside>
-        </section>
-
-        <section data-crumb="Steady state" data-time="29–37" data-extended="36–45" class="result-slide">
-          <div class="result">9,474/s</div>
-          <div class="what">Even making a 5% CPU slice free only gets us from 9,000 to <strong>9,000 ÷ 0.95</strong> orders/s.</div>
+        <section data-walk="ceiling" data-crumb="Steady state" data-time="29–37" data-extended="36–45">
+          <h2>A free 5% slice still leaves us behind</h2>
+          <p class="takeaway">Suppose the pipeline were 5% of per-order CPU, and free: 9,000 ÷ 0.95 = 9,474 orders/s.</p>
           <aside class="notes">- Against Monday's queue, even if pipeline machinery were 5% of per-order CPU and we made it *free*, 9,000 ÷ 0.95 ≈ 9,474 orders/s. Always calculate the ceiling before spending a week on one slice.</aside>
         </section>
 
@@ -696,7 +688,7 @@ public class OrderCreatedHandler : IHandleMessages&lt;OrderCreated&gt;
 }
 
 configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler();</code></pre></div>
-          <div class="source"><a href="https://github.com/Particular/NServiceBus/blob/1cc8b5468fad92127a29fa1277a8814cde1e9652/src/NServiceBus.Core.Analyzer.Tests.Roslyn5/ApprovalFiles/AddHandlerGeneratorTests.BasicHandlers.approved.txt">Generated method</a> · The generated body makes both type references visible to the trimmer.</div>
+          <div class="source"><a href="https://github.com/Particular/NServiceBus/blob/1cc8b5468fad92127a29fa1277a8814cde1e9652/src/NServiceBus.Core.Analyzer.Tests.Roslyn5/ApprovalFiles/AddHandlerGeneratorTests.BasicHandlers.approved.txt">Generated method</a> · The generated body makes both type references visible to the trimmer. <span class="pill pending">startup time not measured yet</span></div>
           <aside class="notes">Step 3 — Let the compiler write the boring code. Mark the handler with [Handler]. The generator emits a direct method whose body is those exact two lines:<br>Cross out GetInterfaces(). Discovery is gone from startup and every type reference is now statically visible to the trimmer.</aside>
         </section>
 
@@ -741,7 +733,7 @@ configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler();</code></pr
           <aside class="notes">Test the boundary: “A customer drops a plugin DLL into a folder after we published the app. Which part of this still works?” A generator can't register a type the host build never saw. On a JIT host that supports dynamic loading, keep runtime discovery or let the plugin register itself. Native AOT cannot load a new managed assembly after publication.<br>Decision rule for your own project: write the desired output for two real types and underline what varies. Predictable from source + worth maintaining? Generate it. Driven by deployment config? Wire at startup like the pipeline. Only two registrations? Ship the hand-written lines.</aside>
         </section>
 
-        <section data-time="44–50" data-extended="53–60" class="chapter-slide" data-short="Closing the gap">
+        <section data-time="44–50" data-extended="53–60" class="chapter-slide" data-short="Closing the gap" data-act-start>
           <h2>Are we catching up?</h2>
           <aside class="notes">Bring back the Monday morning graph. Beside it, put three real library measurements from the talk:</aside>
         </section>
@@ -755,7 +747,7 @@ configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler();</code></pr
             <tr><td>Pipeline construction</td><td class="num">670 µs</td><td class="num">Per warmup</td></tr>
             <tr><td>Pipeline call at depth 10</td><td class="num">7.07 ns</td><td class="num">Per invocation</td></tr>
           </table>
-          <div class="source">The service baseline is still 9,000/s. Library benchmarks cannot tell us the new rate.</div>
+          <p class="takeaway">The service baseline is still 9,000/s. Library benchmarks cannot tell us the new rate.</p>
           <aside class="notes">“Which of these happens on every order? Which only on delayed messages? Which once at startup? So how many orders a second can our service process now?”<br>We still only know 9,000 — library microbenchmarks aren't a service load test. Flip the question around:</aside>
         </section>
 
@@ -779,7 +771,7 @@ configuration.Handlers.SalesAssembly.Orders.AddOrderCreatedHandler();</code></pr
 
         <section data-walk="budget" data-crumb="Illustrative savings" data-time="44–50" data-extended="53–60">
           <h2>Can smaller changes add up?</h2>
-          <div class="source">Illustrative CPU units per order. These savings are hypothetical, not percentages from the PRs.</div>
+          <p class="takeaway">Illustrative units per order. These savings are hypothetical, not percentages from the PRs.</p>
           <aside class="notes">Now draw the CPU budget of one order as a 100-unit bar — this is where the whole talk compounds:<br>- Cut 6 units in the SDK (stop copying the body), 5 units in the transport (known-length writes, fewer temp buffers), and 8 units in dispatch (inline context bags and prewired invokers).<br>- Now we're at 81 units — past the 18.2% target and worth putting under a real load test (where the database or broker may now become the new limit). *(Be explicit: 6/5/8 are illustrative layer savings, not percentages from those PRs.)*</aside>
         </section>
 

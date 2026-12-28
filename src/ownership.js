@@ -47,7 +47,7 @@ function factory(original, source, mode) {
 
 export const ownership = {
   pair(original) {
-    return [frame('Can a reader see half an update?', interleave(false), 'Hypothetical two-field implementation. A and B are different timeouts, each with two possible reply IDs.', 'The reader saw a pair that belonged to neither timeout.'), original];
+    return [original, frame('Can a reader see half an update?', interleave(false), 'Hypothetical two-field implementation. A and B are different timeouts, each with two possible reply IDs.', 'The reader saw a pair that belonged to neither timeout.')];
   },
   exchange(original) {
     return [original, frame('The reader takes a complete pair', interleave(true), 'Replay the same interleaving. The exchange publishes both fields and the reader takes them together.', 'Explicit layout gives two views. Interlocked.Exchange makes the update atomic.')];
@@ -57,7 +57,13 @@ export const ownership = {
       frame(title, history(i), i === 2 ? original.note : 'Compare the two histories after this event.', i === 2 ? original.caption : ''));
   },
   body(original) {
-    return [orderStep(0, 'Every message has a body', 'Return to the receive side. Which bytes can we avoid copying?'), original];
+    return [orderStep(0, 'Every message has a body', 'Return to the receive side. Which bytes can we avoid copying?', '', [1, 2, 3]), original];
+  },
+  cached(original, source) {
+    const view = (lines, answer = '') => code(source, lines, 'ServiceBusMessage') + answer;
+    return [frame(original.title, view('2-3'), original.note, original.caption),
+      frame('A cache answers with the old bytes', view('4', strip('caller expects   →   [42]<br>cached getter    →   <strong>the bytes from the first read</strong>')),
+        'The raw AMQP message is public API. A cached body would silently ignore the replacement. The getter cannot know whether somebody changed the bytes underneath it.')];
   },
   single: (original, source) => factory(original, source, 'single'),
   multiple: (original, source) => factory(original, source, 'multiple'),

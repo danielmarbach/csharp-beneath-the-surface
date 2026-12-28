@@ -1,4 +1,4 @@
-import { accent, blue, white, muted, text, line, diagram, code, frame } from './walkthrough.js';
+import { accent, blue, white, muted, text, line, diagram, code, frame, only60 } from './walkthrough.js';
 
 const prefix = 'b9d0183c-9cc1-4eae-96b4-';
 const day = 'b577';
@@ -54,8 +54,8 @@ export function dayWrite(original, source) {
   const view = (lines, stage) => code(source, lines, 'CombGuid.cs', true) + diagram('Keep B5 77 from the big-endian day count and copy to offsets 10 and 11',
     text(60, 65, 'daysArray', muted, 36) + text(360, 65, '00 00', muted, 52) + text(548, 65, 'B5 77', accent, 52) +
     (stage === 2 ? line(627, 92, 1164, 190, accent) : '') + guidRow(stage, 270), 390);
-  return [frame(original.title, view('2', 1), 'Writing 46,455 as a big-endian Int32 gives four bytes. Which two do we need?'),
-    frame('Copy only the low two bytes', view('3', 2), original.note),
+  return [only60(frame(original.title, view('2', 1), 'The PR as merged went through a four-byte scratch span. Writing 46,455 as a big-endian Int32 gives four bytes. Which two do we need?')),
+    only60(frame('Copy only the low two bytes', view('3', 2), original.note)),
     frame('Same 16 bytes. Three fewer allocations.', diagram('Identical output from the original and optimized implementations',
       text(40, 65, 'Original', muted) + text(40, 158, result, white, 68) +
       text(40, 325, 'Optimized', muted) + text(40, 418, result, white, 68) +

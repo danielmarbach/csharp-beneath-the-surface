@@ -23,7 +23,7 @@ export function decorateSlides(root) {
   slides.forEach((slide, i) => {
     if (slide.classList.contains('chapter-slide')) {
       chapterIndex = chapters.indexOf(slide);
-      decorateChapter(slide, chapterIndex, chapters.length);
+      decorateChapter(slide, chapterIndex, chapters);
     }
 
     slide.querySelectorAll('.route').forEach((route) => fillRoute(route, chapters, chapterIndex));
@@ -44,7 +44,8 @@ export function decorateSlides(root) {
   });
 }
 
-function decorateChapter(slide, index, count) {
+function decorateChapter(slide, index, chapters) {
+  const count = chapters.length;
   slide.classList.add('brand');
   slide.dataset.backgroundColor ??= '#3c6d9d';
   slide.dataset.transition ??= 'slide';
@@ -54,7 +55,8 @@ function decorateChapter(slide, index, count) {
   progress.setAttribute('aria-label', `Chapter ${index + 1} of ${count}`);
   const track = el('div', 'track');
   for (let i = 0; i < count; i++) {
-    track.append(el('span', i < index ? 'done' : i === index ? 'current' : ''));
+    const state = i < index ? 'done' : i === index ? 'current' : '';
+    track.append(el('span', `${state}${'actStart' in chapters[i].dataset ? ' act-start' : ''}`.trim()));
   }
   progress.append(track);
   slide.append(progress);

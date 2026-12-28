@@ -20,9 +20,10 @@ import { queueSteps } from './queue.js';
 const root = document.querySelector('.reveal .slides');
 const extended = new URLSearchParams(location.search).get('minutes') === '60';
 root.querySelector('.edition').textContent = extended ? '60 minutes' : '50 minutes';
-if (!extended) root.querySelectorAll('[data-only="60"]').forEach(slide => slide.remove());
 
 expandWalkthroughs(root, { ...hotPath, ...ownership, ...startup, ...queueSteps });
+// After expanding, because a walkthrough can mark single steps as 60-minute only.
+if (!extended) root.querySelectorAll('[data-only="60"]').forEach(slide => slide.remove());
 
 for (const slide of root.querySelectorAll('section')) {
   const timing = extended ? slide.dataset.extended : slide.dataset.time;
@@ -30,6 +31,15 @@ for (const slide of root.querySelectorAll('section')) {
   if (notes) notes.prepend(`${extended ? 60 : 50} min · ${timing ?? '00–05'} · `);
 }
 decorateSlides(root);
+
+// Firefox blanks a speaker view that is reopened by name after a reload, so close it with the page.
+let speakerView;
+window.addEventListener('message', event => {
+  if (typeof event.data === 'string' && event.data.includes('reveal-notes') && event.data.includes('connected')) {
+    speakerView = event.source;
+  }
+});
+window.addEventListener('pagehide', () => speakerView?.close());
 
 // decktape looks for a global Reveal to drive the PDF export.
 window.Reveal = Reveal;
